@@ -10,10 +10,14 @@
 #include <source2mod/sdk/schema/enums/EBaseUserMessages.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
+#include <stack>
+#include <unordered_map>
 
 namespace fs = std::filesystem;
 
@@ -77,6 +81,535 @@ std::string SanitizeCenterHtml(const std::string& s)
     }
     return out;
 }
+
+float SafeCurTime()
+{
+    CGlobalVars* gv = GetGlobalVars();
+    return gv ? gv->curtime : 0.0f;
+}
+
+// Tracks live menu instances by slot + monotonic serial to safely unwind
+// callbacks or evaluators that close/replace the active menu re-entrantly.
+std::unordered_map<int, uint64_t> s_liveCenterSerialBySlot;
+uint64_t s_nextCenterSerial = 1;
+
+bool IsCenterInstanceOpen(int slot, uint64_t serial)
+{
+    auto it = s_liveCenterSerialBySlot.find(slot);
+    return it != s_liveCenterSerialBySlot.end() && it->second == serial;
+}
+
+class ZonesCenterHtmlMenuInstance final : public IMenuInstance
+{
+public:
+    ZonesCenterHtmlMenuInstance(CCSPlayerController* pPlayer, IBaseMenu* pMenu)
+        : IMenuInstance(pPlayer, pMenu)
+        , rootMenu_(pMenu)
+        , slot_(pPlayer ? pPlayer->GetSlot() : -1)
+        , serial_(s_nextCenterSerial++)
+        , openedAt_(SafeCurTime())
+    {
+        if (slot_ >= 0)
+            s_liveCenterSerialBySlot[slot_] = serial_;
+        keyToOption_.assign(7, -1);
+    }
+
+    ~ZonesCenterHtmlMenuInstance() override
+    {
+        auto it = s_liveCenterSerialBySlot.find(slot_);
+        if (it != s_liveCenterSerialBySlot.end() && it->second == serial_)
+            s_liveCenterSerialBySlot.erase(it);
+    }
+
+    void Display() override
+    {
+        if (!player_ || !menu_ || slot_ < 0)
+            return;
+
+        const int slot = slot_;
+        const uint64_t serial = serial_;
+
+        IBaseMenu* baseMenu = dynamic_cast<IBaseMenu*>(menu_);
+        std::string rawTitle = baseMenu ? baseMenu->DisplayTitle(player_) : menu_->Title();
+        if (!IsCenterInstanceOpen(slot, serial))
+            return;
+
+        std::vector<bool> visible;
+        if (!BuildVisibility(menu_, slot, serial, visible))
+            return;
+
+        const auto& opts = menu_->Options();
+        const int maxSelectable = std::clamp(baseMenu ? baseMenu->GetItemsPerPage() : 5, 1, kMaxPerPage);
+
+        std::vector<int> pageIndices;
+        int nextOffset = static_cast<int>(opts.size());
+        bool hasNext = false;
+        PageItemsFrom(opts, visible, currentOffset_, maxSelectable, pageIndices, nextOffset, hasNext);
+
+        const bool hasBack = (page_ > 0 && !prevPageOffsets_.empty()) || !submenuStack_.empty();
+        const bool hasExit = menu_->GetExitButton();
+        const int totalPages = ComputeTotalPages(opts, visible, maxSelectable);
+
+        auto* centerStyle = dynamic_cast<CenterHtmlMenu*>(menu_);
+        const std::string titleColor = centerStyle ? centerStyle->TitleColor : "yellow";
+        const std::string enabledColor = centerStyle ? centerStyle->EnabledColor : "green";
+        const std::string disabledColor = centerStyle ? centerStyle->DisabledColor : "grey";
+        const std::string prevColor = centerStyle ? centerStyle->PrevPageColor : "yellow";
+        const std::string nextColor = centerStyle ? centerStyle->NextPageColor : "yellow";
+        const std::string closeColor = centerStyle ? centerStyle->CloseColor : "red";
+
+        std::string html;
+        html.reserve(512);
+        html += "<font color='";
+        html += titleColor;
+        html += "'><b>";
+        html += SanitizeCenterHtml(rawTitle);
+        if (totalPages > 1)
+        {
+            html += " [";
+            html += std::to_string(page_ + 1);
+            html += "/";
+            html += std::to_string(totalPages);
+            html += "]";
+        }
+        html += "</b></font><br>";
+
+        std::vector<int> nextKeyToOption(7, -1);
+        uint32_t nextMask = 0;
+        int keyNum = 1;
+
+        for (int idx : pageIndices)
+        {
+            const auto& opt = opts[idx];
+            auto textEval = opt.TextEvaluator;
+            std::string rawText = textEval ? textEval(player_) : opt.Text;
+            if (!IsCenterInstanceOpen(slot, serial))
+                return;
+
+            if (opt.IsText)
+            {
+                html += "<font color='#dddddd'>";
+                html += SanitizeCenterHtml(rawText);
+                html += "</font><br>";
+                continue;
+            }
+
+            if (keyNum > kMaxPerPage)
+                continue;
+
+            bool disabled = opt.Disabled;
+            if (!disabled && opt.DisabledEvaluator)
+            {
+                auto disEval = opt.DisabledEvaluator;
+                disabled = disEval(player_);
+                if (!IsCenterInstanceOpen(slot, serial))
+                    return;
+            }
+
+            html += "<font color='";
+            html += (disabled ? disabledColor : enabledColor);
+            html += "'>!";
+            html += std::to_string(keyNum);
+            html += ". ";
+            html += SanitizeCenterHtml(rawText);
+            html += "</font><br>";
+
+            if (!disabled)
+            {
+                nextMask |= (1u << keyNum);
+                nextKeyToOption[keyNum] = idx;
+            }
+            ++keyNum;
+        }
+
+        if (hasBack || hasNext || hasExit)
+        {
+            bool needSep = false;
+            if (hasBack)
+            {
+                html += "<font color='";
+                html += prevColor;
+                html += "'>!7 &lt;- Back</font>";
+                nextMask |= (1u << 7);
+                needSep = true;
+            }
+            if (hasNext)
+            {
+                if (needSep)
+                    html += "  ";
+                html += "<font color='";
+                html += nextColor;
+                html += "'>!8 Next -&gt;</font>";
+                nextMask |= (1u << 8);
+                needSep = true;
+            }
+            if (hasExit)
+            {
+                if (needSep)
+                    html += "  ";
+                html += "<font color='";
+                html += closeColor;
+                html += "'>!9 Close</font>";
+                nextMask |= (1u << 9);
+            }
+        }
+
+        keyToOption_ = std::move(nextKeyToOption);
+        keyMask_ = nextMask;
+
+        const float now = SafeCurTime();
+        if (g_pSource2ModClients &&
+            (html != sentHtml_ || now < sentAt_ || (now - sentAt_) >= kRefreshIntervalSec))
+        {
+            sentHtml_ = html;
+            sentAt_ = now;
+            cleared_ = false;
+            g_pSource2ModClients->PrintToCenterHtml(CPlayerSlot(slot_), sentHtml_.c_str(), kPanelDurationMs, true);
+        }
+    }
+
+    void OnKeyPress(CCSPlayerController* pPlayer, int iKey) override
+    {
+        if (!player_ || !menu_ || (pPlayer && pPlayer != player_))
+            return;
+
+        const int slot = slot_;
+        const uint64_t serial = serial_;
+
+        if (iKey == 9)
+        {
+            if (menu_->GetExitButton())
+                End(MenuEndReason::Exit);
+            return;
+        }
+
+        if (iKey == 7)
+        {
+            if (page_ > 0 && !prevPageOffsets_.empty())
+            {
+                PrevPage();
+                return;
+            }
+            if (!submenuStack_.empty())
+            {
+                SubmenuState prev = std::move(submenuStack_.top());
+                submenuStack_.pop();
+                menu_ = prev.menu;
+                page_ = prev.page;
+                currentOffset_ = prev.currentOffset;
+                prevPageOffsets_ = std::move(prev.prevPageOffsets);
+                sentHtml_.clear();
+                Display();
+                return;
+            }
+            return;
+        }
+
+        if (iKey == 8)
+        {
+            std::vector<bool> visible;
+            if (!BuildVisibility(menu_, slot, serial, visible))
+                return;
+
+            IBaseMenu* baseMenu = dynamic_cast<IBaseMenu*>(menu_);
+            const auto& opts = menu_->Options();
+            const int maxSelectable = std::clamp(baseMenu ? baseMenu->GetItemsPerPage() : 5, 1, kMaxPerPage);
+
+            std::vector<int> pageIndices;
+            int nextOffset = static_cast<int>(opts.size());
+            bool hasNext = false;
+            PageItemsFrom(opts, visible, currentOffset_, maxSelectable, pageIndices, nextOffset, hasNext);
+            if (!hasNext)
+                return;
+
+            prevPageOffsets_.push(currentOffset_);
+            currentOffset_ = nextOffset;
+            ++page_;
+            sentHtml_.clear();
+            Display();
+            return;
+        }
+
+        if (iKey < 1 || iKey > kMaxPerPage || iKey >= static_cast<int>(keyToOption_.size()))
+            return;
+
+        const int optIdx = keyToOption_[iKey];
+        auto& opts = menu_->Options();
+        if (optIdx < 0 || optIdx >= static_cast<int>(opts.size()))
+            return;
+
+        auto& optRef = opts[optIdx];
+        if (optRef.IsText || optRef.Hidden)
+            return;
+
+        bool disabled = optRef.Disabled;
+        if (!disabled && optRef.DisabledEvaluator)
+        {
+            auto disEval = optRef.DisabledEvaluator;
+            disabled = disEval(player_);
+            if (!IsCenterInstanceOpen(slot, serial))
+                return;
+        }
+        if (disabled)
+            return;
+
+        ChatMenuOption selectedCopy = optRef;
+        if (selectedCopy.Submenu)
+        {
+            SubmenuState state;
+            state.menu = menu_;
+            state.page = page_;
+            state.currentOffset = currentOffset_;
+            state.prevPageOffsets = prevPageOffsets_;
+            submenuStack_.push(std::move(state));
+
+            menu_ = selectedCopy.Submenu;
+            page_ = 0;
+            currentOffset_ = 0;
+            while (!prevPageOffsets_.empty())
+                prevPageOffsets_.pop();
+            sentHtml_.clear();
+            Display();
+            return;
+        }
+
+        if (IBaseMenu* baseMenu = dynamic_cast<IBaseMenu*>(menu_))
+        {
+            baseMenu->OnOptionSelected(player_, selectedCopy, optIdx);
+        }
+        else if (selectedCopy.OnSelect)
+        {
+            selectedCopy.OnSelect(player_, selectedCopy);
+        }
+
+        if (!IsCenterInstanceOpen(slot, serial))
+            return;
+
+        if (selectedCopy.CloseOnSelect)
+        {
+            End(MenuEndReason::Selected);
+            return;
+        }
+
+        if (!selectedCopy.StayOnPage)
+        {
+            switch (menu_->GetPostSelectAction())
+            {
+            case PostSelectAction::Close:
+                End(MenuEndReason::Selected);
+                return;
+            case PostSelectAction::Reset:
+                Reset();
+                break;
+            case PostSelectAction::Nothing:
+                break;
+            }
+        }
+
+        sentHtml_.clear();
+        Display();
+    }
+
+    void Reset() override
+    {
+        IMenuInstance::Reset();
+        sentHtml_.clear();
+    }
+
+    void Close() override
+    {
+        ClearDisplayIfNeeded();
+    }
+
+    void OnFrame() override
+    {
+        if (!player_ || !menu_)
+            return;
+
+        const int timeoutSec = rootMenu_ ? rootMenu_->GetTimeout() : 0;
+        if (timeoutSec > 0)
+        {
+            const float now = SafeCurTime();
+            if (now < openedAt_)
+                openedAt_ = now;
+            else if ((now - openedAt_) >= static_cast<float>(timeoutSec))
+            {
+                End(MenuEndReason::Timeout);
+                return;
+            }
+        }
+
+        Display();
+    }
+
+    bool AcceptsKeys() const override { return true; }
+
+    uint32_t KeyMask() const override { return keyMask_; }
+
+    void OnEnd(MenuEndReason eReason) override
+    {
+        const MenuEndReason effectiveReason = pendingEndReason_.value_or(eReason);
+        pendingEndReason_.reset();
+
+        if (effectiveReason != MenuEndReason::Replaced && effectiveReason != MenuEndReason::Disconnected)
+            ClearDisplayIfNeeded();
+
+        if (rootMenu_)
+            rootMenu_->OnMenuEnd(player_, effectiveReason);
+    }
+
+private:
+    static constexpr int kMaxPerPage = 6;
+    static constexpr int kMaxLinesPerPage = 6;
+    static constexpr int kPanelDurationMs = 5000;
+    static constexpr float kRefreshIntervalSec = 0.5f;
+
+    struct SubmenuState
+    {
+        IMenu* menu{nullptr};
+        int page{0};
+        int currentOffset{0};
+        std::stack<int> prevPageOffsets;
+    };
+
+    void End(MenuEndReason reason)
+    {
+        pendingEndReason_ = reason;
+        if (g_pSource2ModMenus && player_)
+        {
+            g_pSource2ModMenus->CloseActiveMenu(player_);
+            return;
+        }
+        OnEnd(reason);
+    }
+
+    void ClearDisplayIfNeeded()
+    {
+        if (cleared_ || slot_ < 0 || !g_pSource2ModClients)
+            return;
+        cleared_ = true;
+        g_pSource2ModClients->PrintToCenterHtml(CPlayerSlot(slot_), " ", 1, true);
+    }
+
+    bool BuildVisibility(IMenu* menu, int slot, uint64_t serial, std::vector<bool>& outVisible) const
+    {
+        const auto& opts = menu->Options();
+        outVisible.assign(opts.size(), false);
+        for (size_t i = 0; i < opts.size(); ++i)
+        {
+            if (opts[i].Hidden)
+                continue;
+            if (!opts[i].VisibleEvaluator)
+            {
+                outVisible[i] = true;
+                continue;
+            }
+            auto visEval = opts[i].VisibleEvaluator;
+            const bool vis = visEval(player_);
+            if (!IsCenterInstanceOpen(slot, serial))
+                return false;
+            outVisible[i] = vis;
+        }
+        return true;
+    }
+
+    static void PageItemsFrom(
+        const std::vector<ChatMenuOption>& opts,
+        const std::vector<bool>& visible,
+        int startOffset,
+        int maxSelectable,
+        std::vector<int>& outIndices,
+        int& outNextOffset,
+        bool& outHasNext)
+    {
+        outIndices.clear();
+        const int n = static_cast<int>(opts.size());
+        outNextOffset = n;
+        outHasNext = false;
+
+        int selectableCount = 0;
+        int lines = 0;
+        int i = std::max(0, startOffset);
+
+        while (i < n)
+        {
+            if (!visible[i])
+            {
+                ++i;
+                continue;
+            }
+
+            const bool isText = opts[i].IsText;
+            if (!isText && selectableCount >= maxSelectable)
+            {
+                outNextOffset = i;
+                outHasNext = true;
+                break;
+            }
+            if (!outIndices.empty() && lines >= kMaxLinesPerPage)
+            {
+                outNextOffset = i;
+                outHasNext = true;
+                break;
+            }
+
+            outIndices.push_back(i);
+            ++lines;
+            if (!isText)
+                ++selectableCount;
+            ++i;
+        }
+
+        if (!outHasNext)
+        {
+            for (int j = i; j < n; ++j)
+            {
+                if (visible[j])
+                {
+                    outNextOffset = j;
+                    outHasNext = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    static int ComputeTotalPages(
+        const std::vector<ChatMenuOption>& opts,
+        const std::vector<bool>& visible,
+        int maxSelectable)
+    {
+        const int n = static_cast<int>(opts.size());
+        int off = 0;
+        int total = 0;
+        std::vector<int> tmp;
+        while (off < n)
+        {
+            int nextOff = n;
+            bool hasNext = false;
+            PageItemsFrom(opts, visible, off, maxSelectable, tmp, nextOff, hasNext);
+            if (tmp.empty())
+                break;
+            ++total;
+            if (!hasNext || nextOff <= off)
+                break;
+            off = nextOff;
+        }
+        return std::max(1, total);
+    }
+
+    IBaseMenu* rootMenu_{nullptr};
+    int slot_{-1};
+    uint64_t serial_{0};
+    float openedAt_{0.0f};
+    float sentAt_{-100.0f};
+    std::string sentHtml_;
+    uint32_t keyMask_{0};
+    std::vector<int> keyToOption_;
+    std::stack<SubmenuState> submenuStack_;
+    std::optional<MenuEndReason> pendingEndReason_;
+    bool cleared_{false};
+};
 
 } // namespace
 
@@ -486,8 +1019,13 @@ void HudBridge::ShowPrompt(int slot, const std::string& key, const std::string& 
     {
         if (m_activeMenus.find(slot) != m_activeMenus.end())
             return;
+        if (CCSPlayerController* p = CCSPlayerController::FromSlot(slot);
+            p && g_pSource2ModMenus && g_pSource2ModMenus->GetActiveMenu(p) != nullptr)
+        {
+            return;
+        }
         const std::string safePrompt = SanitizeCenterHtml("[" + key + "] " + text);
-        g_pSource2ModClients->PrintToCenterHtml(CPlayerSlot(slot), safePrompt.c_str(), 1, false);
+        g_pSource2ModClients->PrintToCenterHtml(CPlayerSlot(slot), safePrompt.c_str(), 2500, false);
     }
     (void)progress;
 }
@@ -603,7 +1141,7 @@ void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
     IBaseMenu* root = builder.root;
 
     auto convertToCenterMenu = [](IBaseMenu* src) -> std::unique_ptr<CenterHtmlMenu> {
-        auto cm = std::make_unique<CenterHtmlMenu>(SanitizeCenterHtml(src->Title()));
+        auto cm = std::make_unique<CenterHtmlMenu>(src->Title());
         cm->TitleColor = "yellow";
         cm->EnabledColor = "green";
         cm->DisabledColor = "grey";
@@ -614,9 +1152,7 @@ void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
         cm->SetTimeout(src->GetTimeout());
         for (const auto& opt : src->Options())
         {
-            ChatMenuOption copy = opt;
-            copy.Text = SanitizeCenterHtml(copy.Text);
-            cm->Options().push_back(std::move(copy));
+            cm->Options().push_back(opt);
         }
         return cm;
     };
@@ -656,18 +1192,6 @@ void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
     }
 #endif
 
-    for (auto& ownedMenu : builder.owned)
-    {
-        if (auto* centerMenu = dynamic_cast<CenterHtmlMenu*>(ownedMenu.get()))
-        {
-            centerMenu->SetTitle(SanitizeCenterHtml(centerMenu->Title()));
-            for (auto& opt : centerMenu->Options())
-            {
-                opt.Text = SanitizeCenterHtml(opt.Text);
-            }
-        }
-    }
-
     root->SetEndHandler([this, slot, gen](CCSPlayerController*, MenuEndReason reason) {
         if (reason == MenuEndReason::Replaced)
             return;
@@ -698,7 +1222,7 @@ void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
     {
         if (g_pSource2ModMenus)
         {
-            g_pSource2ModMenus->OpenCenterHtmlMenu(player, centerMenu);
+            g_pSource2ModMenus->OpenMenu(player, new ZonesCenterHtmlMenuInstance(player, centerMenu));
         }
     }
 }
