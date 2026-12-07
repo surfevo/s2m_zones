@@ -1,8 +1,31 @@
 # S2M Zones (`s2m_zones`)
 
-Standalone, zero-GC **C++20** zone management, drawing studio, gameplay rules, mode engine, and dual public API plugin for **Counter-Strike 2 (Source2Mod)**.
+[![Source2Mod](https://img.shields.io/badge/Source2Mod-Stable%20ABI-blue.svg)](https://github.com/Source2Mod/source2mod-sdk)
+[![Language](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)](https://en.cppreference.com/w/cpp/20)
+[![Game](https://img.shields.io/badge/CS2-Dedicated%20Server-orange.svg)](https://www.counter-strike.net/)
+[![GitHub](https://img.shields.io/badge/GitHub-surfevo%2Fs2m__zones-181717.svg?logo=github)](https://github.com/surfevo/s2m_zones)
+
+Standalone, zero-GC **C++20** zone management, in-game drawing studio, gameplay rule engine, game mode framework, and dual public API plugin for **Counter-Strike 2 (Source2Mod)**.
 
 Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detours).
+
+> **AI-Assisted Development Note:** This plugin was designed and built with AI assistance (LLMs used for architecture, C++20 implementation, unit test scaffolding, and documentation), then tested and refined in-game.
+
+---
+
+## Screenshots & Media
+
+> Replace the placeholder image paths below by placing your screenshots inside `docs/images/` (or paste GitHub issue/PR image URLs directly).
+
+| Studio & Live Face-Grab | Panorama HUD & Zone Cards |
+| :---: | :---: |
+| ![Zones Studio & Live Face-Grab](docs/images/zones-studio.png) | ![Panorama HUD & Zone Menus](docs/images/zones-hud.png) |
+| *4-shape aim studio with grid/floor snap & face-grab* | *Hybrid `CustomhudManager_s2m` UI with `CenterHtmlMenu` fallback* |
+
+| Race / Parkour & Modes | Zone Inspector & Validator |
+| :---: | :---: |
+| ![Race & KOTH Zones](docs/images/zones-modes.png) | ![Zone Inspector & Validator](docs/images/zones-validator.png) |
+| *KOTH, Race/Parkour (PB/WR), CTF & 1v1 Duel Queue* | *Aim-based `!zone inspect` & conflict/geometry validator* |
 
 ---
 
@@ -33,6 +56,16 @@ Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detour
 - **Zone Validator:** Detects rule conflicts, broken link/target IDs, degenerate geometry, and beam budget overruns.
 - **Workflow Safety:** Presets (`configs/presets/*.json`), **Draft Mode** + auto-save, **Undo/Redo** (up to 50 steps), **Trash Bin** restore, **Backups** rollback, and **Map Profiles**.
 - **Hybrid UI:** Uses `CustomhudManager_s2m` (`HudMenu`, cards, toasts, progress bars, timers, countdowns, prompts) when installed and falls back automatically to `CenterHtmlMenu` + Chat. Players can toggle HUD overlays via `!zonehud` (saved with `ISource2ModCookies`).
+
+---
+
+## Installation
+
+1. Download the latest release archive for Linux or Windows from [GitHub Releases](https://github.com/surfevo/s2m_zones/releases) (or build from source below).
+2. Extract the `addons/` folder into your CS2 server's `game/csgo/` directory.
+3. *(Optional)* Install `CustomhudManager_s2m` if you want Panorama HUD menus and zone cards; otherwise `CenterHtmlMenu` + Chat is used automatically.
+4. Configure `zones.admin`, `zones.builder`, and `zones.bypass` in your Source2Mod `permissions.json`.
+5. Restart the server or load the plugin, then open the studio in-game with `!zones`.
 
 ---
 
