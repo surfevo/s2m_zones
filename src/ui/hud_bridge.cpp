@@ -69,9 +69,9 @@ std::string SanitizeCenterHtml(const std::string& s)
     out.reserve(s.size() + 8);
     for (char c : s)
     {
-        if (c == '<') out += '(';
-        else if (c == '>') out += ')';
-        else if (c == '&') out += '+';
+        if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else if (c == '&') out += "&amp;";
         else if (c == '\n') out += " - ";
         else if (c != '\r') out.push_back(c);
     }
@@ -149,6 +149,7 @@ void HudBridge::OnClientDisconnected(int slot)
         m_activeMenus.erase(it);
     }
     m_hudOptOutCache.erase(slot);
+    m_lastTimerPrintAt.erase(slot);
 }
 
 void HudBridge::OnTick()
@@ -213,7 +214,13 @@ void HudBridge::LoadTranslations()
 
 bool HudBridge::HasCustomhud() const
 {
-    return m_customhud != nullptr;
+#if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
+    if (m_config && !m_config->useCustomHud)
+        return false;
+    return m_customhud != nullptr && m_customhud->IsAvailable();
+#else
+    return false;
+#endif
 }
 
 bool HudBridge::IsHudEnabledForPlayer(int slot) const
@@ -430,8 +437,15 @@ void HudBridge::ShowTimer(int slot, const std::string& tag, const std::string& t
 #endif
     if (g_pSource2ModClients)
     {
-        const std::string msg = tag + " " + timeStr + (sub.empty() ? "" : ("\n" + sub));
-        g_pSource2ModClients->PrintToCenter(CPlayerSlot(slot), msg.c_str());
+        CGlobalVars* gv = GetGlobalVars();
+        const double now = gv ? static_cast<double>(gv->curtime) : 0.0;
+        auto& lastAt = m_lastTimerPrintAt[slot];
+        if (now <= 0.0 || (now - lastAt) >= 0.2 || now < lastAt)
+        {
+            lastAt = now;
+            const std::string msg = tag + " " + timeStr + (sub.empty() ? "" : ("\n" + sub));
+            g_pSource2ModClients->PrintToCenter(CPlayerSlot(slot), msg.c_str());
+        }
     }
 }
 
@@ -469,7 +483,12 @@ void HudBridge::ShowPrompt(int slot, const std::string& key, const std::string& 
     }
 #endif
     if (g_pSource2ModClients)
-        g_pSource2ModClients->PrintToCenterHtml(CPlayerSlot(slot), ("[" + key + "] " + text).c_str(), 1, false);
+    {
+        if (m_activeMenus.find(slot) != m_activeMenus.end())
+            return;
+        const std::string safePrompt = SanitizeCenterHtml("[" + key + "] " + text);
+        g_pSource2ModClients->PrintToCenterHtml(CPlayerSlot(slot), safePrompt.c_str(), 1, false);
+    }
     (void)progress;
 }
 
@@ -545,7 +564,7 @@ std::unique_ptr<IBaseMenu> HudBridge::CreateMenuInstance(int slot, const std::st
     menu->EnabledColor = "green";
     menu->DisabledColor = "grey";
     menu->CloseColor = "red";
-    menu->SetItemsPerPage(6);
+    menu->SetItemsPerPage(4);
     menu->SetPostSelectAction(PostSelectAction::Nothing);
     menu->SetExitButton(true);
     menu->SetTimeout(0);
@@ -582,12 +601,70 @@ void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
 
     const uint64_t gen = m_nextMenuGen++;
     IBaseMenu* root = builder.root;
-    if (auto* centerMenu = dynamic_cast<CenterHtmlMenu*>(root))
-    {
-        centerMenu->SetTitle(SanitizeCenterHtml(centerMenu->Title()));
-        for (auto& opt : centerMenu->Options())
+
+    auto convertToCenterMenu = [](IBaseMenu* src) -> std::unique_ptr<CenterHtmlMenu> {
+        auto cm = std::make_unique<CenterHtmlMenu>(SanitizeCenterHtml(src->Title()));
+        cm->TitleColor = "yellow";
+        cm->EnabledColor = "green";
+        cm->DisabledColor = "grey";
+        cm->CloseColor = "red";
+        cm->SetItemsPerPage(4);
+        cm->SetPostSelectAction(src->GetPostSelectAction());
+        cm->SetExitButton(src->GetExitButton());
+        cm->SetTimeout(src->GetTimeout());
+        for (const auto& opt : src->Options())
         {
-            opt.Text = SanitizeCenterHtml(opt.Text);
+            ChatMenuOption copy = opt;
+            copy.Text = SanitizeCenterHtml(copy.Text);
+            cm->Options().push_back(std::move(copy));
+        }
+        return cm;
+    };
+
+#if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
+    const bool canOpenHudMenu =
+        (dynamic_cast<HudMenu*>(root) != nullptr) &&
+        IsHudEnabledForPlayer(slot) &&
+        m_customhud && m_customhud->IsAvailable() && g_pPluginAPI;
+    if (dynamic_cast<HudMenu*>(root) != nullptr && !canOpenHudMenu)
+    {
+        // CustomHUD unavailable or disabled for this player; convert cleanly to CenterHtmlMenu.
+        std::unordered_map<IBaseMenu*, CenterHtmlMenu*> remapped;
+        std::vector<std::unique_ptr<IBaseMenu>> converted;
+        converted.reserve(builder.owned.size());
+        for (const auto& orig : builder.owned)
+        {
+            auto cm = convertToCenterMenu(orig.get());
+            remapped[orig.get()] = cm.get();
+            converted.push_back(std::move(cm));
+        }
+        for (auto& ownedMenu : converted)
+        {
+            for (auto& opt : ownedMenu->Options())
+            {
+                if (opt.Submenu)
+                {
+                    if (auto mit = remapped.find(opt.Submenu); mit != remapped.end())
+                        opt.Submenu = mit->second;
+                }
+            }
+        }
+        if (auto mit = remapped.find(root); mit != remapped.end())
+            root = mit->second;
+        builder.owned = std::move(converted);
+        builder.root = root;
+    }
+#endif
+
+    for (auto& ownedMenu : builder.owned)
+    {
+        if (auto* centerMenu = dynamic_cast<CenterHtmlMenu*>(ownedMenu.get()))
+        {
+            centerMenu->SetTitle(SanitizeCenterHtml(centerMenu->Title()));
+            for (auto& opt : centerMenu->Options())
+            {
+                opt.Text = SanitizeCenterHtml(opt.Text);
+            }
         }
     }
 
@@ -607,42 +684,22 @@ void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
     active.owned = std::move(builder.owned);
     m_activeMenus[slot] = std::move(active);
 
-    auto openNow = [this, slot, gen, root](CCSPlayerController* p) {
-        if (!p) return;
-        auto it = m_activeMenus.find(slot);
-        if (it == m_activeMenus.end() || it->second.generation != gen)
-            return;
-
 #if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
-        if (auto* hudMenu = dynamic_cast<HudMenu*>(root))
-        {
-            if (m_customhud && g_pPluginAPI)
-            {
-                m_customhud->OpenMenu(g_pPluginAPI, CPlayerSlot(slot), hudMenu);
-                return;
-            }
-        }
-#endif
-        if (auto* centerMenu = dynamic_cast<CenterHtmlMenu*>(root))
-        {
-            if (g_pSource2ModMenus)
-            {
-                g_pSource2ModMenus->OpenCenterHtmlMenu(p, centerMenu);
-            }
-        }
-    };
-
-    if (g_pSource2ModScheduler)
+    if (auto* hudMenu = dynamic_cast<HudMenu*>(root))
     {
-        CHandle<CCSPlayerController> hPlayer = player->GetHandle();
-        g_pSource2ModScheduler->NextFrame([openNow, hPlayer]() {
-            if (CCSPlayerController* p = hPlayer.Get())
-                openNow(p);
-        });
+        if (IsHudEnabledForPlayer(slot) && m_customhud && m_customhud->IsAvailable() && g_pPluginAPI)
+        {
+            m_customhud->OpenMenu(g_pPluginAPI, CPlayerSlot(slot), hudMenu);
+            return;
+        }
     }
-    else
+#endif
+    if (auto* centerMenu = dynamic_cast<CenterHtmlMenu*>(root))
     {
-        openNow(player);
+        if (g_pSource2ModMenus)
+        {
+            g_pSource2ModMenus->OpenCenterHtmlMenu(player, centerMenu);
+        }
     }
 }
 
@@ -656,16 +713,7 @@ void HudBridge::ClosePlayerMenu(CCSPlayerController* player)
         m_activeMenus.erase(it);
     }
 
-    if (!g_pSource2ModMenus) return;
-    if (g_pSource2ModScheduler)
-    {
-        CHandle<CCSPlayerController> hPlayer = player->GetHandle();
-        g_pSource2ModScheduler->NextFrame([hPlayer]() {
-            if (CCSPlayerController* p = hPlayer.Get(); p && g_pSource2ModMenus)
-                g_pSource2ModMenus->CloseActiveMenu(p);
-        });
-    }
-    else
+    if (g_pSource2ModMenus)
     {
         g_pSource2ModMenus->CloseActiveMenu(player);
     }

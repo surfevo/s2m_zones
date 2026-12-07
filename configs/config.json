@@ -7,7 +7,7 @@
   "max_beam_budget": 512,
   "freeze_while_menu_open": false,
   "chat_enter_exit_messages": true,
-  "use_customhud": true,
+  "use_customhud": false,
   "floor_snap_default": true,
   "require_permission": true,
   "permissions": [

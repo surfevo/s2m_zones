@@ -3,6 +3,51 @@
     "tr": "Bu komutu kullanmak için yetkiniz yok.",
     "en": "You do not have permission to use this command."
   },
+  "zones.no_permission": {
+    "tr": "Bu komutu kullanmak için yetkiniz yok.",
+    "en": "You do not have permission to use this command."
+  },
+  "zones.menu_prev": {
+    "tr": "Önceki",
+    "en": "Prev"
+  },
+  "zones.menu_next": {
+    "tr": "Sonraki",
+    "en": "Next"
+  },
+  "zones.menu_close": {
+    "tr": "Kapat",
+    "en": "Close"
+  },
+  "zones.cancelled": {
+    "tr": "İşlem iptal edildi.",
+    "en": "Action cancelled."
+  },
+  "zones.borders_on": {
+    "tr": "Kalıcı bölge sınırları: AÇIK.",
+    "en": "Persistent zone borders: ON."
+  },
+  "zones.borders_off": {
+    "tr": "Kalıcı bölge sınırları: KAPALI.",
+    "en": "Persistent zone borders: OFF."
+  },
+  "zones.created": {
+    "#format": "{1:s},{2:s}",
+    "tr": "Bölge oluşturuldu: {1} ({2})",
+    "en": "Zone created: {1} ({2})"
+  },
+  "zones.not_found": {
+    "tr": "Bölge bulunamadı.",
+    "en": "Zone not found."
+  },
+  "zones.hud_disabled": {
+    "tr": "Zones HUD arayüzü kapatıldı.",
+    "en": "Zones HUD disabled."
+  },
+  "zones.hud_enabled": {
+    "tr": "Zones HUD arayüzü açıldı.",
+    "en": "Zones HUD enabled."
+  },
   "chat.zone_enter": {
     "#format": "{1:s}",
     "tr": "Giriş: {1}",

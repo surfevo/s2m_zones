@@ -387,7 +387,7 @@ struct PluginConfig
     int maxBeamBudget = 512;
     bool freezeWhileMenuOpen = false;
     bool chatEnterExitMessages = true;
-    bool useCustomHud = true;
+    bool useCustomHud = false;
     bool floorSnapDefault = true;
     bool requirePermission = true;
     std::vector<std::string> permissions{"zones.admin", "zones.builder"};

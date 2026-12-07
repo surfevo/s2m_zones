@@ -104,6 +104,7 @@ private:
     std::unordered_map<int, ActiveSlotMenu> m_activeMenus;
     std::vector<std::vector<std::unique_ptr<IBaseMenu>>> m_retiredMenus;
     std::vector<std::vector<std::unique_ptr<IBaseMenu>>> m_retiredPrev;
+    mutable std::unordered_map<int, double> m_lastTimerPrintAt;
 };
 
 } // namespace s2m_zones

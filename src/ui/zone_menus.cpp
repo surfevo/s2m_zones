@@ -39,6 +39,13 @@ uint64_t PlayerActorSteamId(CCSPlayerController* p)
 {
     return p ? p->GetSteamID() : 0ULL;
 }
+
+std::string TruncateLabel(const std::string& s, size_t maxLen = 38)
+{
+    if (s.size() <= maxLen) return s;
+    if (maxLen <= 3) return s.substr(0, maxLen);
+    return s.substr(0, maxLen - 3) + "...";
+}
 } // namespace
 
 void ZoneMenus::Initialize(
@@ -311,13 +318,13 @@ void ZoneMenus::OpenMainMenu(CCSPlayerController* player)
 
     auto b = m_hud->BeginMenu(slot, title, freeze);
 
-    b.root->AddMenuOption("Draw Zone (Aim Studio)", [this](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Draw Zone (Aim)", [this](CCSPlayerController* p, ChatMenuOption&) {
         OpenDrawMenu(p);
     });
-    b.root->AddMenuOption("Quick Box Here (192x192)", [this](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Quick Box (192u)", [this](CCSPlayerController* p, ChatMenuOption&) {
         QuickCreateBoxAtPlayer(p);
     });
-    b.root->AddMenuOption("Inspect Looked Zone (!zone look)", [this](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Inspect Looked Zone", [this](CCSPlayerController* p, ChatMenuOption&) {
         if (!m_studio || !m_engine) return;
         const ZoneDefinition* looked = m_studio->InspectLookedZone(p, *m_engine);
         if (looked)
@@ -342,30 +349,38 @@ void ZoneMenus::OpenMainMenu(CCSPlayerController* player)
     b.root->AddMenuOption("Zone Validator", [this](CCSPlayerController* p, ChatMenuOption&) {
         OpenValidatorMenu(p);
     });
-    b.root->AddMenuOption("Studio / Workflow Tools", [this](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Studio Tools", [this](CCSPlayerController* p, ChatMenuOption&) {
         OpenStudioToolsMenu(p);
     });
 
-    const bool borders = IsPersistentBordersEnabled(slot);
-    const bool testMode = m_studio && m_studio->IsAdminTestMode(slot);
-    const bool floorSnap = m_studio && m_studio->IsFloorSnapEnabled(slot);
-
-    b.root->AddMenuOption("Persistent Borders " + BoolTag(borders), [this](CCSPlayerController* p, ChatMenuOption&) {
-        TogglePersistentBorders(p);
-        OpenMainMenu(p);
-    });
-    b.root->AddMenuOption("Admin Test Mode " + BoolTag(testMode), [this](CCSPlayerController* p, ChatMenuOption&) {
-        if (m_studio) m_studio->ToggleAdminTestMode(p);
-        OpenMainMenu(p);
-    });
-    b.root->AddMenuOption("Floor Snap " + BoolTag(floorSnap), [this](CCSPlayerController* p, ChatMenuOption&) {
-        if (m_studio) m_studio->ToggleFloorSnap(p);
-        OpenMainMenu(p);
-    });
-    b.root->AddMenuOption("Freeze While Menu Open " + BoolTag(freeze), [this](CCSPlayerController* p, ChatMenuOption&) {
-        ToggleFreezeWhileOpen(p);
-        OpenMainMenu(p);
-    });
+    b.root->AddDynamicOption(
+        [this](CCSPlayerController* p) {
+            return std::string("Borders ") + BoolTag(p && IsPersistentBordersEnabled(p->GetSlot()));
+        },
+        [this](CCSPlayerController* p, ChatMenuOption&) {
+            TogglePersistentBorders(p);
+        }).StayOnPage = true;
+    b.root->AddDynamicOption(
+        [this](CCSPlayerController* p) {
+            return std::string("Test Mode ") + BoolTag(p && m_studio && m_studio->IsAdminTestMode(p->GetSlot()));
+        },
+        [this](CCSPlayerController* p, ChatMenuOption&) {
+            if (m_studio) m_studio->ToggleAdminTestMode(p);
+        }).StayOnPage = true;
+    b.root->AddDynamicOption(
+        [this](CCSPlayerController* p) {
+            return std::string("Floor Snap ") + BoolTag(p && m_studio && m_studio->IsFloorSnapEnabled(p->GetSlot()));
+        },
+        [this](CCSPlayerController* p, ChatMenuOption&) {
+            if (m_studio) m_studio->ToggleFloorSnap(p);
+        }).StayOnPage = true;
+    b.root->AddDynamicOption(
+        [this](CCSPlayerController* p) {
+            return std::string("Menu Freeze ") + BoolTag(p && IsFreezeWhileOpen(p->GetSlot()));
+        },
+        [this](CCSPlayerController* p, ChatMenuOption&) {
+            ToggleFreezeWhileOpen(p);
+        }).StayOnPage = true;
 
     m_hud->OpenMenu(player, std::move(b));
 }
@@ -390,19 +405,19 @@ void ZoneMenus::OpenDrawMenu(CCSPlayerController* player)
         });
     };
 
-    b.root->AddMenuOption("Draw Box (2 Corners)", [startDraw](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Box (2 Corners)", [startDraw](CCSPlayerController* p, ChatMenuOption&) {
         startDraw(p, ZoneShape::Box);
     });
-    b.root->AddMenuOption("Draw Cylinder (Center + Radius)", [startDraw](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Cylinder (Center+R)", [startDraw](CCSPlayerController* p, ChatMenuOption&) {
         startDraw(p, ZoneShape::Cylinder);
     });
-    b.root->AddMenuOption("Draw Sphere (Center + Radius)", [startDraw](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Sphere (Center+R)", [startDraw](CCSPlayerController* p, ChatMenuOption&) {
         startDraw(p, ZoneShape::Sphere);
     });
-    b.root->AddMenuOption("Draw Polygon (Multi-Point)", [startDraw](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Polygon (Multi-Pt)", [startDraw](CCSPlayerController* p, ChatMenuOption&) {
         startDraw(p, ZoneShape::Polygon);
     });
-    b.root->AddMenuOption("Draw Named Zone...", [this](CCSPlayerController* p, ChatMenuOption&) {
+    b.root->AddMenuOption("Named Box Zone...", [this](CCSPlayerController* p, ChatMenuOption&) {
         if (!m_promptFn) return;
         m_hud->ClosePlayerMenu(p);
         m_promptFn(p->GetSlot(), "Enter name for new Box zone (or !cancel):", [this](CCSPlayerController* pl, const std::string& val) {
@@ -439,7 +454,7 @@ void ZoneMenus::OpenZoneListMenu(CCSPlayerController* player)
     {
         const std::string id = z.id;
         char buf[160];
-        std::snprintf(buf, sizeof(buf), "%s %s [%s | P%d]", z.enabled ? "[ON]" : "[OFF]", z.name.c_str(), ShapeLabel(z.shape), z.priority);
+        std::snprintf(buf, sizeof(buf), "%s %s [%s|P%d]", z.enabled ? "[ON]" : "[OFF]", TruncateLabel(z.name, 20).c_str(), ShapeLabel(z.shape), z.priority);
         b.root->AddMenuOption(buf, [this, id](CCSPlayerController* p, ChatMenuOption&) {
             SetHighlightedZone(p->GetSlot(), id);
             OpenZoneDetailMenu(p, id);
@@ -463,7 +478,7 @@ void ZoneMenus::OpenPresetsMenu(CCSPlayerController* player, const std::string& 
     for (const auto& preset : m_store->Presets())
     {
         const std::string pid = preset.id;
-        b.root->AddMenuOption(preset.displayName + " - " + preset.description, [this, pid, applyTargetZoneId](CCSPlayerController* p, ChatMenuOption&) {
+        b.root->AddMenuOption(TruncateLabel(preset.displayName, 36), [this, pid, applyTargetZoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (applyTargetZoneId.empty())
             {
                 QuickCreateBoxAtPlayer(p, pid, pid);
@@ -513,7 +528,7 @@ void ZoneMenus::OpenSpawnsMenu(CCSPlayerController* player)
     for (const auto& sp : spawns)
     {
         const std::string sid = sp.id;
-        b.root->AddMenuOption(sp.name + " [" + TeamLabel(sp.team) + "] (Click to Delete)", [this, sid](CCSPlayerController* p, ChatMenuOption&) {
+        b.root->AddMenuOption("Del: " + TruncateLabel(sp.name, 22) + " [" + TeamLabel(sp.team) + "]", [this, sid](CCSPlayerController* p, ChatMenuOption&) {
             m_store->PushUndo(PlayerActorName(p), PlayerActorSteamId(p), "DeleteSpawn", sid);
             auto& vec = m_store->EditableDocumentMut().spawns;
             vec.erase(std::remove_if(vec.begin(), vec.end(), [&](const CustomSpawnDefinition& x) { return x.id == sid; }), vec.end());
@@ -539,8 +554,8 @@ void ZoneMenus::OpenValidatorMenu(CCSPlayerController* player)
     for (const auto& iss : issues)
     {
         const std::string zid = iss.zoneId;
-        const std::string tag = (iss.severity == ValidationSeverity::Error) ? "[ERR] " : "[WARN] ";
-        b.root->AddMenuOption(tag + iss.zoneName + ": " + iss.message, [this, zid](CCSPlayerController* p, ChatMenuOption&) {
+        const std::string tag = (iss.severity == ValidationSeverity::Error) ? "[ERR] " : "[WRN] ";
+        b.root->AddMenuOption(TruncateLabel(tag + iss.zoneName + ": " + iss.message, 38), [this, zid](CCSPlayerController* p, ChatMenuOption&) {
             if (!zid.empty()) OpenZoneDetailMenu(p, zid);
         });
     }
@@ -606,9 +621,8 @@ void ZoneMenus::OpenStudioToolsMenu(CCSPlayerController* player)
     });
     if (m_engine)
     {
-        b.root->AddText("Beams Active: " + std::to_string(m_engine->Renderer().TotalManagedBeams()) +
-                        " | Map: " + m_store->CurrentMap() +
-                        " | HUD: " + (m_hud->HasCustomhud() ? "CustomHUD" : "CenterHTML"));
+        b.root->AddText("Beams:" + std::to_string(m_engine->Renderer().TotalManagedBeams()) +
+                        " | " + (m_hud->HasCustomhud() ? "CustomHUD" : "CenterHTML"));
     }
 
     m_hud->OpenMenu(player, std::move(b));
@@ -712,14 +726,22 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
             ClearHighlightedZone(p->GetSlot());
             OpenZoneListMenu(p);
         });
-        b.root->AddMenuOption("Enabled " + BoolTag(z->enabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "ToggleEnabled", [](ZoneDefinition& zd) { zd.enabled = !zd.enabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Main);
-        });
-        b.root->AddMenuOption("Show Border " + BoolTag(z->showBorder), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "ToggleBorder", [](ZoneDefinition& zd) { zd.showBorder = !zd.showBorder; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Main);
-        });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Enabled ") + BoolTag(zd && zd->enabled);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "ToggleEnabled", [](ZoneDefinition& zd) { zd.enabled = !zd.enabled; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Show Border ") + BoolTag(zd && zd->showBorder);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "ToggleBorder", [](ZoneDefinition& zd) { zd.showBorder = !zd.showBorder; });
+            }).StayOnPage = true;
         b.root->AddMenuOption("Live Face-Grab (Stretch)", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (!m_studio) return;
             m_hud->ClosePlayerMenu(p);
@@ -800,27 +822,37 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
     else if (sub == DetailSub::Geometry)
     {
         b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Main); });
-        b.root->AddMenuOption("Priority: " + std::to_string(z->priority) + " (+1)", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Priority+1", [](ZoneDefinition& zd) { zd.priority += 1; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Geometry);
-        });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Priority: ") + std::to_string(zd ? zd->priority : 0) + " (+1)";
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "Priority+1", [](ZoneDefinition& zd) { zd.priority += 1; });
+            }).StayOnPage = true;
         b.root->AddMenuOption("Priority -1", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             MutateZone(p, zoneId, "Priority-1", [](ZoneDefinition& zd) { zd.priority -= 1; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Geometry);
-        });
-        b.root->AddMenuOption("Exclusion Hole " + BoolTag(z->isExclusion), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "ToggleExclusion", [](ZoneDefinition& zd) { zd.isExclusion = !zd.isExclusion; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Geometry);
-        });
-        b.root->AddMenuOption("Locked " + BoolTag(z->locked), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "ToggleLocked", [](ZoneDefinition& zd) { zd.locked = !zd.locked; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Geometry);
-        });
+        }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Exclusion Hole ") + BoolTag(zd && zd->isExclusion);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "ToggleExclusion", [](ZoneDefinition& zd) { zd.isExclusion = !zd.isExclusion; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Locked ") + BoolTag(zd && zd->locked);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "ToggleLocked", [](ZoneDefinition& zd) { zd.locked = !zd.locked; });
+            }).StayOnPage = true;
         auto addNudge = [&](const char* label, Vec3 normal, float amt) {
             b.root->AddMenuOption(label, [this, zoneId, normal, amt](CCSPlayerController* p, ChatMenuOption&) {
                 MutateZone(p, zoneId, "FaceNudge", [&](ZoneDefinition& zd) { ZoneGeometry::NudgeFace(zd, normal, amt); });
-                OpenDetailSubmenu(p, zoneId, DetailSub::Geometry);
-            });
+            }).StayOnPage = true;
         };
         addNudge("Grow +Z (+16u)", {0, 0, 1}, 16.0f);
         addNudge("Shrink +Z (-16u)", {0, 0, 1}, -16.0f);
@@ -841,11 +873,15 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
     else if (sub == DetailSub::Appearance)
     {
         b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Main); });
-        b.root->AddMenuOption(std::string("Border Style: ") + BorderStyleLabel(z->borderStyle), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "BorderStyle", [](ZoneDefinition& zd) { zd.borderStyle = CycleEnum(zd.borderStyle, 5); });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Appearance);
-        });
-        b.root->AddMenuOption("Color Hex (" + z->colorHex + ")...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Border: ") + BorderStyleLabel(zd ? zd->borderStyle : ZoneBorderStyle::Wireframe);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "BorderStyle", [](ZoneDefinition& zd) { zd.borderStyle = CycleEnum(zd.borderStyle, 5); });
+            }).StayOnPage = true;
+        b.root->AddMenuOption("Color (" + z->colorHex + ")...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (!m_promptFn) return;
             m_hud->ClosePlayerMenu(p);
             m_promptFn(p->GetSlot(), "Enter hex color (e.g. #00FF88):", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
@@ -853,22 +889,34 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
                 OpenDetailSubmenu(pl, zoneId, DetailSub::Appearance);
             });
         });
-        b.root->AddMenuOption("Enter/Exit Messages " + BoolTag(z->messages), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "ToggleMessages", [](ZoneDefinition& zd) { zd.messages = !zd.messages; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Appearance);
-        });
-        b.root->AddMenuOption("Proximity Dist: " + std::to_string(static_cast<int>(z->proximityVisibleDistance)), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Proximity", [](ZoneDefinition& zd) {
-                zd.proximityVisibleDistance = (zd.proximityVisibleDistance < 1.0f) ? 350.0f : (zd.proximityVisibleDistance < 600.0f ? 700.0f : 0.0f);
-            });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Appearance);
-        });
-        b.root->AddMenuOption("ScreenFade: " + (z->screenFadeColorHex.empty() ? "OFF" : z->screenFadeColorHex), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "ScreenFade", [](ZoneDefinition& zd) {
-                zd.screenFadeColorHex = zd.screenFadeColorHex.empty() ? zd.colorHex : "";
-            });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Appearance);
-        });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Messages ") + BoolTag(zd && zd->messages);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "ToggleMessages", [](ZoneDefinition& zd) { zd.messages = !zd.messages; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Proximity: ") + std::to_string(zd ? static_cast<int>(zd->proximityVisibleDistance) : 0);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "Proximity", [](ZoneDefinition& zd) {
+                    zd.proximityVisibleDistance = (zd.proximityVisibleDistance < 1.0f) ? 350.0f : (zd.proximityVisibleDistance < 600.0f ? 700.0f : 0.0f);
+                });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("ScreenFade: ") + ((zd && !zd->screenFadeColorHex.empty()) ? zd->screenFadeColorHex : "OFF");
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "ScreenFade", [](ZoneDefinition& zd) {
+                    zd.screenFadeColorHex = zd.screenFadeColorHex.empty() ? zd.colorHex : "";
+                });
+            }).StayOnPage = true;
         b.root->AddMenuOption("Callout: " + (z->calloutName.empty() ? "(none)" : z->calloutName) + "...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (!m_promptFn) return;
             m_hud->ClosePlayerMenu(p);
@@ -881,115 +929,187 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
     else if (sub == DetailSub::Access)
     {
         b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Main); });
-        b.root->AddMenuOption(std::string("Team Filter: ") + TeamLabel(z->team), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Team", [](ZoneDefinition& zd) { zd.team = CycleEnum(zd.team, 3); });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Access);
-        });
-        b.root->AddMenuOption("Block Entry " + BoolTag(z->blockEntry), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "BlockEntry", [](ZoneDefinition& zd) { zd.blockEntry = !zd.blockEntry; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Access);
-        });
-        b.root->AddMenuOption(std::string("One-Way Barrier: ") + OneWayLabel(z->oneWayMode), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "OneWay", [](ZoneDefinition& zd) { zd.oneWayMode = CycleEnum(zd.oneWayMode, 3); });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Access);
-        });
-        b.root->AddMenuOption("Max Players: " + std::to_string(z->maxPlayers) + " (+1)", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "MaxPlayers", [](ZoneDefinition& zd) { zd.maxPlayers = (zd.maxPlayers >= 16) ? 0 : (zd.maxPlayers + 1); });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Access);
-        });
-        b.root->AddMenuOption("Queue On Full " + BoolTag(z->queueEnabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Queue", [](ZoneDefinition& zd) { zd.queueEnabled = !zd.queueEnabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Access);
-        });
-        b.root->AddMenuOption("Block Below Players: " + std::to_string(z->blockBelowPlayers), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "BlockBelow", [](ZoneDefinition& zd) { zd.blockBelowPlayers = (zd.blockBelowPlayers >= 16) ? 0 : (zd.blockBelowPlayers + 2); });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Access);
-        });
-        b.root->AddMenuOption("Anti-Camp: " + std::to_string(static_cast<int>(z->antiCampSeconds)) + "s", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "AntiCamp", [](ZoneDefinition& zd) {
-                zd.antiCampSeconds = (zd.antiCampSeconds < 1.0f) ? 5.0f : (zd.antiCampSeconds < 9.0f ? 10.0f : 0.0f);
-            });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Access);
-        });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Team: ") + TeamLabel(zd ? zd->team : ZoneTeam::All);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "Team", [](ZoneDefinition& zd) { zd.team = CycleEnum(zd.team, 3); });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Block Entry ") + BoolTag(zd && zd->blockEntry);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "BlockEntry", [](ZoneDefinition& zd) { zd.blockEntry = !zd.blockEntry; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("One-Way: ") + OneWayLabel(zd ? zd->oneWayMode : OneWayMode::None);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "OneWay", [](ZoneDefinition& zd) { zd.oneWayMode = CycleEnum(zd.oneWayMode, 3); });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Max Players: ") + std::to_string(zd ? zd->maxPlayers : 0);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "MaxPlayers", [](ZoneDefinition& zd) { zd.maxPlayers = (zd.maxPlayers >= 16) ? 0 : (zd.maxPlayers + 1); });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Queue Full ") + BoolTag(zd && zd->queueEnabled);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "Queue", [](ZoneDefinition& zd) { zd.queueEnabled = !zd.queueEnabled; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Min Players: ") + std::to_string(zd ? zd->blockBelowPlayers : 0);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "BlockBelow", [](ZoneDefinition& zd) { zd.blockBelowPlayers = (zd.blockBelowPlayers >= 16) ? 0 : (zd.blockBelowPlayers + 2); });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Anti-Camp: ") + std::to_string(zd ? static_cast<int>(zd->antiCampSeconds) : 0) + "s";
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "AntiCamp", [](ZoneDefinition& zd) {
+                    zd.antiCampSeconds = (zd.antiCampSeconds < 1.0f) ? 5.0f : (zd.antiCampSeconds < 9.0f ? 10.0f : 0.0f);
+                });
+            }).StayOnPage = true;
     }
     else if (sub == DetailSub::Combat)
     {
         b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Main); });
-        auto addTog = [&](const std::string& lbl, bool val, auto fn) {
-            b.root->AddMenuOption(lbl + " " + BoolTag(val), [this, zoneId, fn](CCSPlayerController* p, ChatMenuOption&) {
-                MutateZone(p, zoneId, "CombatToggle", fn);
-                OpenDetailSubmenu(p, zoneId, DetailSub::Combat);
-            });
+        auto addTog = [&](const std::string& lbl, auto getter, auto fn) {
+            b.root->AddDynamicOption(
+                [this, zoneId, lbl, getter](CCSPlayerController*) {
+                    const auto* zd = m_store->FindZone(zoneId, true);
+                    return lbl + " " + BoolTag(zd && getter(*zd));
+                },
+                [this, zoneId, fn](CCSPlayerController* p, ChatMenuOption&) {
+                    MutateZone(p, zoneId, "CombatToggle", fn);
+                }).StayOnPage = true;
         };
-        addTog("GodMode", z->godMode, [](ZoneDefinition& zd) { zd.godMode = !zd.godMode; });
-        addTog("NoDamageOut", z->noDamageOut, [](ZoneDefinition& zd) { zd.noDamageOut = !zd.noDamageOut; });
-        addTog("NoDamageIn", z->noDamageIn, [](ZoneDefinition& zd) { zd.noDamageIn = !zd.noDamageIn; });
-        addTog("NoDamageDealt", z->noDamageDealt, [](ZoneDefinition& zd) { zd.noDamageDealt = !zd.noDamageDealt; });
-        addTog("NoFallDamage", z->noFallDamage, [](ZoneDefinition& zd) { zd.noFallDamage = !zd.noFallDamage; });
-        addTog("HeadshotOnly", z->headshotOnly, [](ZoneDefinition& zd) { zd.headshotOnly = !zd.headshotOnly; });
-        addTog("KnifeBypassProtection", z->knifeBypassProtection, [](ZoneDefinition& zd) { zd.knifeBypassProtection = !zd.knifeBypassProtection; });
-        addTog("Heal Over Time", z->heal, [](ZoneDefinition& zd) { zd.heal = !zd.heal; });
-        addTog("Armor Over Time", z->armor, [](ZoneDefinition& zd) { zd.armor = !zd.armor; });
-        b.root->AddMenuOption("Damage Mult: " + std::to_string(z->damageMultiplier).substr(0, 4) + "x", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "DamageMult", [](ZoneDefinition& zd) {
-                if (zd.damageMultiplier < 0.9f) zd.damageMultiplier = 1.0f;
-                else if (zd.damageMultiplier < 1.4f) zd.damageMultiplier = 1.5f;
-                else if (zd.damageMultiplier < 1.9f) zd.damageMultiplier = 2.0f;
-                else zd.damageMultiplier = 0.5f;
-            });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Combat);
-        });
-        b.root->AddMenuOption("Hazard DPS: " + std::to_string(static_cast<int>(z->hazardDamagePerSecond)), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "HazardDPS", [](ZoneDefinition& zd) {
-                zd.hazardDamagePerSecond = (zd.hazardDamagePerSecond < 1.0f) ? 10.0f : (zd.hazardDamagePerSecond < 25.0f ? 25.0f : 0.0f);
-            });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Combat);
-        });
+        addTog("GodMode", [](const ZoneDefinition& zd) { return zd.godMode; }, [](ZoneDefinition& zd) { zd.godMode = !zd.godMode; });
+        addTog("NoDamageOut", [](const ZoneDefinition& zd) { return zd.noDamageOut; }, [](ZoneDefinition& zd) { zd.noDamageOut = !zd.noDamageOut; });
+        addTog("NoDamageIn", [](const ZoneDefinition& zd) { return zd.noDamageIn; }, [](ZoneDefinition& zd) { zd.noDamageIn = !zd.noDamageIn; });
+        addTog("NoDamageDealt", [](const ZoneDefinition& zd) { return zd.noDamageDealt; }, [](ZoneDefinition& zd) { zd.noDamageDealt = !zd.noDamageDealt; });
+        addTog("NoFallDamage", [](const ZoneDefinition& zd) { return zd.noFallDamage; }, [](ZoneDefinition& zd) { zd.noFallDamage = !zd.noFallDamage; });
+        addTog("HeadshotOnly", [](const ZoneDefinition& zd) { return zd.headshotOnly; }, [](ZoneDefinition& zd) { zd.headshotOnly = !zd.headshotOnly; });
+        addTog("KnifeBypass", [](const ZoneDefinition& zd) { return zd.knifeBypassProtection; }, [](ZoneDefinition& zd) { zd.knifeBypassProtection = !zd.knifeBypassProtection; });
+        addTog("Heal/s", [](const ZoneDefinition& zd) { return zd.heal; }, [](ZoneDefinition& zd) { zd.heal = !zd.heal; });
+        addTog("Armor/s", [](const ZoneDefinition& zd) { return zd.armor; }, [](ZoneDefinition& zd) { zd.armor = !zd.armor; });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Damage: ") + std::to_string(zd ? zd->damageMultiplier : 1.0f).substr(0, 4) + "x";
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "DamageMult", [](ZoneDefinition& zd) {
+                    if (zd.damageMultiplier < 0.9f) zd.damageMultiplier = 1.0f;
+                    else if (zd.damageMultiplier < 1.4f) zd.damageMultiplier = 1.5f;
+                    else if (zd.damageMultiplier < 1.9f) zd.damageMultiplier = 2.0f;
+                    else zd.damageMultiplier = 0.5f;
+                });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Hazard DPS: ") + std::to_string(zd ? static_cast<int>(zd->hazardDamagePerSecond) : 0);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "HazardDPS", [](ZoneDefinition& zd) {
+                    zd.hazardDamagePerSecond = (zd.hazardDamagePerSecond < 1.0f) ? 10.0f : (zd.hazardDamagePerSecond < 25.0f ? 25.0f : 0.0f);
+                });
+            }).StayOnPage = true;
     }
     else if (sub == DetailSub::Physics)
     {
         b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Main); });
-        b.root->AddMenuOption("Gravity " + BoolTag(z->gravity) + " (" + std::to_string(z->gravityScale).substr(0, 4) + "x)", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Gravity", [](ZoneDefinition& zd) {
-                if (!zd.gravity) { zd.gravity = true; zd.gravityScale = 0.4f; }
-                else if (zd.gravityScale < 0.7f) zd.gravityScale = 1.5f;
-                else zd.gravity = false;
-            });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
-        b.root->AddMenuOption("SpeedScale: " + std::to_string(z->speedScale).substr(0, 4) + "x", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "SpeedScale", [](ZoneDefinition& zd) {
-                if (zd.speedScale < 0.9f) zd.speedScale = 1.0f;
-                else if (zd.speedScale < 1.3f) zd.speedScale = 1.4f;
-                else if (zd.speedScale < 1.7f) zd.speedScale = 1.8f;
-                else zd.speedScale = 0.7f;
-            });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
-        b.root->AddMenuOption("NoBlock " + BoolTag(z->noBlock), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "NoBlock", [](ZoneDefinition& zd) { zd.noBlock = !zd.noBlock; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
-        b.root->AddMenuOption("JumpPad " + BoolTag(z->jumpPad), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "JumpPad", [](ZoneDefinition& zd) { zd.jumpPad = !zd.jumpPad; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
-        b.root->AddMenuOption(std::string("ForceField: ") + ForceFieldLabel(z->forceFieldKind), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "ForceField", [](ZoneDefinition& zd) { zd.forceFieldKind = CycleEnum(zd.forceFieldKind, 5); });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
-        b.root->AddMenuOption("IceFloor " + BoolTag(z->iceFloor), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "IceFloor", [](ZoneDefinition& zd) { zd.iceFloor = !zd.iceFloor; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
-        b.root->AddMenuOption("AutoBhop " + BoolTag(z->autoBhop), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "AutoBhop", [](ZoneDefinition& zd) { zd.autoBhop = !zd.autoBhop; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
-        b.root->AddMenuOption("Teleport " + BoolTag(z->teleportEnabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "TeleportToggle", [](ZoneDefinition& zd) { zd.teleportEnabled = !zd.teleportEnabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Gravity ") + BoolTag(zd && zd->gravity) + " (" + std::to_string(zd ? zd->gravityScale : 1.0f).substr(0, 4) + "x)";
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "Gravity", [](ZoneDefinition& zd) {
+                    if (!zd.gravity) { zd.gravity = true; zd.gravityScale = 0.4f; }
+                    else if (zd.gravityScale < 0.7f) zd.gravityScale = 1.5f;
+                    else zd.gravity = false;
+                });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("SpeedScale: ") + std::to_string(zd ? zd->speedScale : 1.0f).substr(0, 4) + "x";
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "SpeedScale", [](ZoneDefinition& zd) {
+                    if (zd.speedScale < 0.9f) zd.speedScale = 1.0f;
+                    else if (zd.speedScale < 1.3f) zd.speedScale = 1.4f;
+                    else if (zd.speedScale < 1.7f) zd.speedScale = 1.8f;
+                    else zd.speedScale = 0.7f;
+                });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("NoBlock ") + BoolTag(zd && zd->noBlock);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "NoBlock", [](ZoneDefinition& zd) { zd.noBlock = !zd.noBlock; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("JumpPad ") + BoolTag(zd && zd->jumpPad);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "JumpPad", [](ZoneDefinition& zd) { zd.jumpPad = !zd.jumpPad; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("ForceField: ") + ForceFieldLabel(zd ? zd->forceFieldKind : ZoneForceFieldKind::None);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "ForceField", [](ZoneDefinition& zd) { zd.forceFieldKind = CycleEnum(zd.forceFieldKind, 5); });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("IceFloor ") + BoolTag(zd && zd->iceFloor);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "IceFloor", [](ZoneDefinition& zd) { zd.iceFloor = !zd.iceFloor; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("AutoBhop ") + BoolTag(zd && zd->autoBhop);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "AutoBhop", [](ZoneDefinition& zd) { zd.autoBhop = !zd.autoBhop; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Teleport ") + BoolTag(zd && zd->teleportEnabled);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "TeleportToggle", [](ZoneDefinition& zd) { zd.teleportEnabled = !zd.teleportEnabled; });
+            }).StayOnPage = true;
         b.root->AddMenuOption("Set Teleport Target = Here", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             CCSPlayerPawn* pawn = p->GetPlayerPawn();
             if (pawn)
@@ -1002,48 +1122,67 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
                     zd.teleportAngles = {ang.x, ang.y, 0.0f};
                 });
             }
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
-        b.root->AddMenuOption("Preserve Velocity " + BoolTag(z->preserveVelocity), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "PreserveVel", [](ZoneDefinition& zd) { zd.preserveVelocity = !zd.preserveVelocity; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Physics);
-        });
+        }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Preserve Vel ") + BoolTag(zd && zd->preserveVelocity);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "PreserveVel", [](ZoneDefinition& zd) { zd.preserveVelocity = !zd.preserveVelocity; });
+            }).StayOnPage = true;
     }
     else if (sub == DetailSub::Weapons)
     {
         b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Main); });
         b.root->AddMenuOption("Zone Loadout Rules...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Loadout); });
-        auto addTog = [&](const std::string& lbl, bool val, auto fn) {
-            b.root->AddMenuOption(lbl + " " + BoolTag(val), [this, zoneId, fn](CCSPlayerController* p, ChatMenuOption&) {
-                MutateZone(p, zoneId, "WeaponRule", fn);
-                OpenDetailSubmenu(p, zoneId, DetailSub::Weapons);
-            });
+        auto addTog = [&](const std::string& lbl, auto getter, auto fn) {
+            b.root->AddDynamicOption(
+                [this, zoneId, lbl, getter](CCSPlayerController*) {
+                    const auto* zd = m_store->FindZone(zoneId, true);
+                    return lbl + " " + BoolTag(zd && getter(*zd));
+                },
+                [this, zoneId, fn](CCSPlayerController* p, ChatMenuOption&) {
+                    MutateZone(p, zoneId, "WeaponRule", fn);
+                }).StayOnPage = true;
         };
-        addTog("NoBuy", z->noBuy, [](ZoneDefinition& zd) { zd.noBuy = !zd.noBuy; });
-        addTog("NoGrenades", z->noGrenades, [](ZoneDefinition& zd) { zd.noGrenades = !zd.noGrenades; });
-        addTog("NoShoot", z->noShoot, [](ZoneDefinition& zd) { zd.noShoot = !zd.noShoot; });
-        addTog("NoDrop", z->noDrop, [](ZoneDefinition& zd) { zd.noDrop = !zd.noDrop; });
-        addTog("StripWeaponsOnEnter", z->stripWeaponsOnEnter, [](ZoneDefinition& zd) { zd.stripWeaponsOnEnter = !zd.stripWeaponsOnEnter; });
-        addTog("InfiniteAmmo", z->infiniteAmmo, [](ZoneDefinition& zd) { zd.infiniteAmmo = !zd.infiniteAmmo; });
-        addTog("ProjectileBlocker", z->projectileBlocker, [](ZoneDefinition& zd) { zd.projectileBlocker = !zd.projectileBlocker; });
-        addTog("AntiFlash", z->antiFlash, [](ZoneDefinition& zd) { zd.antiFlash = !zd.antiFlash; });
-        addTog("EntityCleaner", z->entityCleaner, [](ZoneDefinition& zd) { zd.entityCleaner = !zd.entityCleaner; });
+        addTog("NoBuy", [](const ZoneDefinition& zd) { return zd.noBuy; }, [](ZoneDefinition& zd) { zd.noBuy = !zd.noBuy; });
+        addTog("NoGrenades", [](const ZoneDefinition& zd) { return zd.noGrenades; }, [](ZoneDefinition& zd) { zd.noGrenades = !zd.noGrenades; });
+        addTog("NoShoot", [](const ZoneDefinition& zd) { return zd.noShoot; }, [](ZoneDefinition& zd) { zd.noShoot = !zd.noShoot; });
+        addTog("NoDrop", [](const ZoneDefinition& zd) { return zd.noDrop; }, [](ZoneDefinition& zd) { zd.noDrop = !zd.noDrop; });
+        addTog("StripWeapons", [](const ZoneDefinition& zd) { return zd.stripWeaponsOnEnter; }, [](ZoneDefinition& zd) { zd.stripWeaponsOnEnter = !zd.stripWeaponsOnEnter; });
+        addTog("InfiniteAmmo", [](const ZoneDefinition& zd) { return zd.infiniteAmmo; }, [](ZoneDefinition& zd) { zd.infiniteAmmo = !zd.infiniteAmmo; });
+        addTog("ProjBlocker", [](const ZoneDefinition& zd) { return zd.projectileBlocker; }, [](ZoneDefinition& zd) { zd.projectileBlocker = !zd.projectileBlocker; });
+        addTog("AntiFlash", [](const ZoneDefinition& zd) { return zd.antiFlash; }, [](ZoneDefinition& zd) { zd.antiFlash = !zd.antiFlash; });
+        addTog("EntityCleaner", [](const ZoneDefinition& zd) { return zd.entityCleaner; }, [](ZoneDefinition& zd) { zd.entityCleaner = !zd.entityCleaner; });
     }
     else if (sub == DetailSub::Loadout)
     {
         b.root->AddMenuOption("[Weapons Menu]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Weapons); });
-        b.root->AddMenuOption("Loadout Enabled " + BoolTag(z->loadoutEnabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "LoadoutToggle", [](ZoneDefinition& zd) { zd.loadoutEnabled = !zd.loadoutEnabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Loadout);
-        });
-        b.root->AddMenuOption("Restore Loadout On Exit " + BoolTag(z->restoreLoadoutOnExit), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "RestoreLoadout", [](ZoneDefinition& zd) { zd.restoreLoadoutOnExit = !zd.restoreLoadoutOnExit; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Loadout);
-        });
-        b.root->AddMenuOption("Loadout Helmet " + BoolTag(z->loadoutHelmet), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "LoadoutHelmet", [](ZoneDefinition& zd) { zd.loadoutHelmet = !zd.loadoutHelmet; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Loadout);
-        });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Loadout ") + BoolTag(zd && zd->loadoutEnabled);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "LoadoutToggle", [](ZoneDefinition& zd) { zd.loadoutEnabled = !zd.loadoutEnabled; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Restore Exit ") + BoolTag(zd && zd->restoreLoadoutOnExit);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "RestoreLoadout", [](ZoneDefinition& zd) { zd.restoreLoadoutOnExit = !zd.restoreLoadoutOnExit; });
+            }).StayOnPage = true;
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Helmet ") + BoolTag(zd && zd->loadoutHelmet);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "LoadoutHelmet", [](ZoneDefinition& zd) { zd.loadoutHelmet = !zd.loadoutHelmet; });
+            }).StayOnPage = true;
         b.root->AddMenuOption("+ Add weapon_awp / deagle / knife", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             MutateZone(p, zoneId, "AddAwpPreset", [](ZoneDefinition& zd) {
                 zd.loadoutEnabled = true;
@@ -1070,45 +1209,42 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
     else if (sub == DetailSub::Modes)
     {
         b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Main); });
-        b.root->AddMenuOption("Stealth " + BoolTag(z->stealthEnabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Stealth", [](ZoneDefinition& zd) { zd.stealthEnabled = !zd.stealthEnabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
-        b.root->AddMenuOption("TrueStealth " + BoolTag(z->trueStealth), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "TrueStealth", [](ZoneDefinition& zd) { zd.trueStealth = !zd.trueStealth; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
-        b.root->AddMenuOption("Glow " + BoolTag(z->glowEnabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Glow", [](ZoneDefinition& zd) { zd.glowEnabled = !zd.glowEnabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
-        b.root->AddMenuOption(std::string("VoiceMode: ") + VoiceLabel(z->voiceMode), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "VoiceMode", [](ZoneDefinition& zd) { zd.voiceMode = CycleEnum(zd.voiceMode, 3); });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
-        b.root->AddMenuOption("KOTH Capture " + BoolTag(z->captureEnabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Capture", [](ZoneDefinition& zd) { zd.captureEnabled = !zd.captureEnabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
-        b.root->AddMenuOption("Economy Yield " + BoolTag(z->yieldEnabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "Yield", [](ZoneDefinition& zd) { zd.yieldEnabled = !zd.yieldEnabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
-        b.root->AddMenuOption(std::string("Race Role: ") + RaceRoleLabel(z->raceRole), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "RaceRole", [](ZoneDefinition& zd) {
-                zd.raceRole = CycleEnum(zd.raceRole, 4);
-                if (zd.raceCourseId.empty()) zd.raceCourseId = "main";
-            });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
-        b.root->AddMenuOption("CTF Zone " + BoolTag(z->ctfEnabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "CTF", [](ZoneDefinition& zd) { zd.ctfEnabled = !zd.ctfEnabled; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
-        b.root->AddMenuOption("RadarHidden " + BoolTag(z->radarHidden), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
-            MutateZone(p, zoneId, "RadarHidden", [](ZoneDefinition& zd) { zd.radarHidden = !zd.radarHidden; });
-            OpenDetailSubmenu(p, zoneId, DetailSub::Modes);
-        });
+        auto addModeTog = [&](const std::string& lbl, auto getter, auto fn) {
+            b.root->AddDynamicOption(
+                [this, zoneId, lbl, getter](CCSPlayerController*) {
+                    const auto* zd = m_store->FindZone(zoneId, true);
+                    return lbl + " " + BoolTag(zd && getter(*zd));
+                },
+                [this, zoneId, fn](CCSPlayerController* p, ChatMenuOption&) {
+                    MutateZone(p, zoneId, "ModeToggle", fn);
+                }).StayOnPage = true;
+        };
+        addModeTog("Stealth", [](const ZoneDefinition& zd) { return zd.stealthEnabled; }, [](ZoneDefinition& zd) { zd.stealthEnabled = !zd.stealthEnabled; });
+        addModeTog("TrueStealth", [](const ZoneDefinition& zd) { return zd.trueStealth; }, [](ZoneDefinition& zd) { zd.trueStealth = !zd.trueStealth; });
+        addModeTog("Glow", [](const ZoneDefinition& zd) { return zd.glowEnabled; }, [](ZoneDefinition& zd) { zd.glowEnabled = !zd.glowEnabled; });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Voice: ") + VoiceLabel(zd ? zd->voiceMode : ZoneVoiceMode::Normal);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "VoiceMode", [](ZoneDefinition& zd) { zd.voiceMode = CycleEnum(zd.voiceMode, 3); });
+            }).StayOnPage = true;
+        addModeTog("KOTH Capture", [](const ZoneDefinition& zd) { return zd.captureEnabled; }, [](ZoneDefinition& zd) { zd.captureEnabled = !zd.captureEnabled; });
+        addModeTog("Economy Yield", [](const ZoneDefinition& zd) { return zd.yieldEnabled; }, [](ZoneDefinition& zd) { zd.yieldEnabled = !zd.yieldEnabled; });
+        b.root->AddDynamicOption(
+            [this, zoneId](CCSPlayerController*) {
+                const auto* zd = m_store->FindZone(zoneId, true);
+                return std::string("Race: ") + RaceRoleLabel(zd ? zd->raceRole : ZoneRaceRole::None);
+            },
+            [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
+                MutateZone(p, zoneId, "RaceRole", [](ZoneDefinition& zd) {
+                    zd.raceRole = CycleEnum(zd.raceRole, 4);
+                    if (zd.raceCourseId.empty()) zd.raceCourseId = "main";
+                });
+            }).StayOnPage = true;
+        addModeTog("CTF Zone", [](const ZoneDefinition& zd) { return zd.ctfEnabled; }, [](ZoneDefinition& zd) { zd.ctfEnabled = !zd.ctfEnabled; });
+        addModeTog("RadarHidden", [](const ZoneDefinition& zd) { return zd.radarHidden; }, [](ZoneDefinition& zd) { zd.radarHidden = !zd.radarHidden; });
     }
     else if (sub == DetailSub::Links)
     {
@@ -1121,8 +1257,8 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
             const auto& lnk = z->links[i];
             std::string targetName = lnk.targetZoneId;
             if (const auto* tz = m_store->FindZone(lnk.targetZoneId, true)) targetName = tz->name;
-            const std::string text = std::string(LinkTriggerLabel(lnk.trigger)) + " : " +
-                                     LinkActionLabel(lnk.action) + " (" + targetName + ") [Del]";
+            const std::string text = TruncateLabel(
+                std::string(LinkTriggerLabel(lnk.trigger)) + ":" + LinkActionLabel(lnk.action) + " " + targetName + " [X]", 38);
             b.root->AddMenuOption(text, [this, zoneId, i](CCSPlayerController* p, ChatMenuOption&) {
                 MutateZone(p, zoneId, "RemoveLink", [i](ZoneDefinition& zd) {
                     if (i < zd.links.size()) zd.links.erase(zd.links.begin() + static_cast<ptrdiff_t>(i));
