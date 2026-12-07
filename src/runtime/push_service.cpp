@@ -3,7 +3,6 @@
 #include "studio/aim_tracer.h"
 
 #include <source2mod/ISource2ModApi.h>
-#include <source2mod/ISource2ModHookContexts.h>
 #include <source2mod/ISource2ModHooks.h>
 #include <source2mod/ISource2ModPlugin.h>
 #include <source2mod/sdk/schema/classes/CCSPlayerController.h>

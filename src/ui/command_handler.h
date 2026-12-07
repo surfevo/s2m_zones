@@ -3,7 +3,7 @@
 #include "storage/zone_store.h"
 
 #include <source2mod/ISource2ModCommands.h>
-#include <source2mod/ISource2ModHookContexts.h>
+#include <source2mod/ISource2ModHooks.h>
 #include <source2mod/ISource2ModTypes.h>
 
 #include <cstdint>

@@ -8,7 +8,7 @@
 #include "ui/hud_bridge.h"
 #include "ui/zone_menus.h"
 
-#include <source2mod/ISource2ModHookContexts.h>
+#include <source2mod/ISource2ModHooks.h>
 #include <source2mod/ISource2ModPlugin.h>
 #include <source2mod/ISource2ModTypes.h>
 

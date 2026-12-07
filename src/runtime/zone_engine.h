@@ -15,7 +15,7 @@
 
 #include <ehandle.h>
 #include <entityhandle.h>
-#include <source2mod/ISource2ModHookContexts.h>
+#include <source2mod/ISource2ModHooks.h>
 #include <source2mod/ISource2ModTypes.h>
 #include <source2mod/sdk/schema/classes/CParticleSystem.h>
 

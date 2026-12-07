@@ -1,7 +1,6 @@
 #include "plugin.h"
 
 #include <source2mod/ISource2ModApi.h>
-#include <source2mod/ISource2ModHookContexts.h>
 #include <source2mod/ISource2ModHooks.h>
 #include <source2mod/ISource2ModMaps.h>
 #include <source2mod/ISource2ModPaths.h>
