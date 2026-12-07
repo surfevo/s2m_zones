@@ -75,7 +75,8 @@ void HudBridge::Load()
     {
         m_hudOptOutCookie = g_pSource2ModCookies->RegisterCookie(
             "s2m_zones_hud_optout",
-            "Disable s2m_zones Panorama HUD overlays (1 = disabled)");
+            "Disable s2m_zones Panorama HUD overlays (1 = disabled)",
+            SOURCE2MOD_COOKIE_PUBLIC);
     }
     LoadTranslations();
     AcquireCustomhud();
@@ -224,7 +225,7 @@ bool HudBridge::IsHudEnabledForPlayer(int slot) const
 bool HudBridge::ToggleHudOptOut(CCSPlayerController* player)
 {
     if (!player) return false;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     bool currentlyOptOut = false;
     if (auto it = m_hudOptOutCache.find(slot); it != m_hudOptOutCache.end())
     {
@@ -479,7 +480,7 @@ void HudBridge::SendScreenFade(int slot, ColorRGBA col, uint32_t durationMs, uin
     CCSPlayerController* p = CCSPlayerController::FromSlot(slot);
     if (!p || p->IsBot() || !p->IsConnected()) return;
 
-    void* msg = g_pSource2ModNetworkMessages->AllocateNetMessageByID(static_cast<int>(UM_Fade));
+    void* msg = g_pSource2ModNetworkMessages->AllocateNetMessageByID(static_cast<int>(EBaseUserMessages::UM_Fade));
     if (!msg) return;
 
     const auto toFixed = [](uint32_t ms) -> uint32_t {
@@ -496,7 +497,7 @@ void HudBridge::SendScreenFade(int slot, ColorRGBA col, uint32_t durationMs, uin
     g_pSource2ModNetworkMessages->SetUInt32(msg, "flags", 0x0001u); // FFADE_IN
     g_pSource2ModNetworkMessages->SetUInt32(msg, "color", packedColor);
 
-    g_pSource2ModNetworkMessages->SendMessage(msg, static_cast<int>(UM_Fade), CPlayerSlot(slot));
+    g_pSource2ModNetworkMessages->SendMessage(msg, static_cast<int>(EBaseUserMessages::UM_Fade), CPlayerSlot(slot));
     g_pSource2ModNetworkMessages->DeallocateNetMessage(msg);
 }
 
@@ -544,7 +545,7 @@ HudBridge::MenuBuilder HudBridge::BeginMenu(int slot, const std::string& title, 
 void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
 {
     if (!player || !builder.root) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
 
     if (auto it = m_activeMenus.find(slot); it != m_activeMenus.end())
     {

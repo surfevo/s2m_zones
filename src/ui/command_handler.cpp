@@ -162,14 +162,15 @@ bool CommandHandler::HasAdminAccess(CCSPlayerController* player) const
     if (!player) return true; // server console
     if (m_store && !m_store->Config().requirePermission) return true;
     if (!g_pSource2ModPermissions) return false;
-    const CPlayerSlot slot = player->GetPlayerSlot();
-    if (g_pSource2ModPermissions->HasPermission(slot, "zones.admin"))
+    const uint64_t sid = player->GetSteamID();
+    if (sid == 0) return false;
+    if (g_pSource2ModPermissions->HasPermission(sid, "zones.admin"))
         return true;
     if (m_store)
     {
         for (const auto& perm : m_store->Config().permissions)
         {
-            if (perm == "zones.admin" && g_pSource2ModPermissions->HasPermission(slot, perm.c_str()))
+            if (perm == "zones.admin" && g_pSource2ModPermissions->HasPermission(sid, perm.c_str()))
                 return true;
         }
     }
@@ -182,8 +183,8 @@ bool CommandHandler::HasBuilderAccess(CCSPlayerController* player) const
     if (HasAdminAccess(player)) return true;
     const uint64_t sid = player->GetSteamID();
     if (sid != 0 && m_guestBuilders.count(sid) > 0) return true;
-    if (g_pSource2ModPermissions &&
-        g_pSource2ModPermissions->HasPermission(player->GetPlayerSlot(), "zones.builder"))
+    if (sid != 0 && g_pSource2ModPermissions &&
+        g_pSource2ModPermissions->HasPermission(sid, "zones.builder"))
     {
         return true;
     }
@@ -312,7 +313,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
     if (sub == "diag")
     {
         const size_t zCount = m_store->EditableDocument().zones.size();
-        const size_t beams = m_engine ? m_engine->Renderer().ActiveBeamCount() : 0;
+        const size_t beams = m_engine ? static_cast<size_t>(m_engine->Renderer().TotalManagedBeams()) : 0;
         Reply(ctx, "Diag: map=" + m_store->CurrentMap() + " profile=" + m_store->ActiveProfile() +
                        " draft=" + (m_store->IsDraftMode() ? "ON" : "OFF") +
                        " zones=" + std::to_string(zCount) + " beams=" + std::to_string(beams));
@@ -537,8 +538,8 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
         else if (sType == "poly" || sType == "polygon") shape = ZoneShape::Polygon;
 
         const std::string zname = args.ArgC() >= 4 ? args.Arg(3) : m_store->NextFreeZoneName("Zone");
-        m_studio->StartZoneDraw(player, zname, shape, [this, player](const ZoneDefinition& created) {
-            m_store->PushUndo(PlayerActorName(player), player->GetSteamID(), "DrawZone", created.name);
+        m_studio->StartZoneDraw(player, zname, shape, [this, player, actorName](const ZoneDefinition& created) {
+            m_store->PushUndo(actorName, player->GetSteamID(), "DrawZone", created.name);
             m_store->EditableDocumentMut().zones.push_back(created);
             if (m_store->IsDraftMode()) m_store->SaveDraftAutoSave();
             else m_store->Save(true);

@@ -65,7 +65,7 @@ void ZoneMenus::OnPlayerDisconnected(int slot)
 bool ZoneMenus::TogglePersistentBorders(CCSPlayerController* player)
 {
     if (!player) return false;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     if (m_persistentBorders.count(slot))
     {
         m_persistentBorders.erase(slot);
@@ -87,7 +87,7 @@ bool ZoneMenus::IsFreezeWhileOpen(int slot) const
 bool ZoneMenus::ToggleFreezeWhileOpen(CCSPlayerController* player)
 {
     if (!player) return false;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     const bool next = !IsFreezeWhileOpen(slot);
     m_freezeWhileOpen[slot] = next;
     return next;
@@ -259,7 +259,7 @@ bool ZoneMenus::QuickCreateBoxAtPlayer(CCSPlayerController* player, const std::s
         m_store->Save(true);
     m_store->NotifyDocumentChanged();
 
-    m_hud->SendChat(player->GetPlayerSlot(), m_hud->Format(player->GetPlayerSlot(), "zones.created", {z.name, z.id}));
+    m_hud->SendChat(player->GetSlot(), m_hud->Format(player->GetSlot(), "zones.created", {z.name, z.id}));
     OpenZoneDetailMenu(player, z.id);
     return true;
 }
@@ -303,7 +303,7 @@ void ZoneMenus::CommitDocChange(CCSPlayerController* /*actor*/, const std::strin
 void ZoneMenus::OpenMainMenu(CCSPlayerController* player)
 {
     if (!player || !m_store || !m_hud) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     const bool freeze = IsFreezeWhileOpen(slot);
     const std::string title = m_store->IsDraftMode()
         ? ("Zones Studio [DRAFT] (" + std::to_string(m_store->EditableDocument().zones.size()) + ")")
@@ -322,7 +322,7 @@ void ZoneMenus::OpenMainMenu(CCSPlayerController* player)
         const ZoneDefinition* looked = m_studio->InspectLookedZone(p, *m_engine);
         if (looked)
         {
-            SetHighlightedZone(p->GetPlayerSlot(), looked->id);
+            SetHighlightedZone(p->GetSlot(), looked->id);
             OpenZoneDetailMenu(p, looked->id);
         }
         else
@@ -373,7 +373,7 @@ void ZoneMenus::OpenMainMenu(CCSPlayerController* player)
 void ZoneMenus::OpenDrawMenu(CCSPlayerController* player)
 {
     if (!player || !m_store || !m_studio) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     auto b = m_hud->BeginMenu(slot, "Draw New Zone", IsFreezeWhileOpen(slot));
 
     auto startDraw = [this](CCSPlayerController* p, ZoneShape shape) {
@@ -402,7 +402,7 @@ void ZoneMenus::OpenDrawMenu(CCSPlayerController* player)
     b.root->AddMenuOption("Draw Named Zone...", [this](CCSPlayerController* p, ChatMenuOption&) {
         if (!m_promptFn) return;
         m_hud->ClosePlayerMenu(p);
-        m_promptFn(p->GetPlayerSlot(), "Enter name for new Box zone (or !cancel):", [this](CCSPlayerController* pl, const std::string& val) {
+        m_promptFn(p->GetSlot(), "Enter name for new Box zone (or !cancel):", [this](CCSPlayerController* pl, const std::string& val) {
             if (!pl || val.empty()) return;
             m_studio->StartZoneDraw(pl, val, ZoneShape::Box, [this, pl](const ZoneDefinition& created) {
                 m_store->PushUndo(PlayerActorName(pl), PlayerActorSteamId(pl), "DrawZone", created.name);
@@ -420,7 +420,7 @@ void ZoneMenus::OpenDrawMenu(CCSPlayerController* player)
 void ZoneMenus::OpenZoneListMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     const auto& doc = m_store->EditableDocument();
     auto b = m_hud->BeginMenu(slot, "Zones List (" + std::to_string(doc.zones.size()) + ")", IsFreezeWhileOpen(slot));
 
@@ -435,7 +435,7 @@ void ZoneMenus::OpenZoneListMenu(CCSPlayerController* player)
         char buf[160];
         std::snprintf(buf, sizeof(buf), "%s %s [%s | P%d]", z.enabled ? "[ON]" : "[OFF]", z.name.c_str(), ShapeLabel(z.shape), z.priority);
         b.root->AddMenuOption(buf, [this, id](CCSPlayerController* p, ChatMenuOption&) {
-            SetHighlightedZone(p->GetPlayerSlot(), id);
+            SetHighlightedZone(p->GetSlot(), id);
             OpenZoneDetailMenu(p, id);
         });
     }
@@ -445,7 +445,7 @@ void ZoneMenus::OpenZoneListMenu(CCSPlayerController* player)
 void ZoneMenus::OpenPresetsMenu(CCSPlayerController* player, const std::string& applyTargetZoneId)
 {
     if (!player || !m_store) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     const std::string title = applyTargetZoneId.empty() ? "Zone Presets (Create Box)" : "Apply Preset To Zone";
     auto b = m_hud->BeginMenu(slot, title, IsFreezeWhileOpen(slot));
 
@@ -477,7 +477,7 @@ void ZoneMenus::OpenPresetsMenu(CCSPlayerController* player, const std::string& 
 void ZoneMenus::OpenSpawnsMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     auto& spawns = m_store->EditableDocument().spawns;
     auto b = m_hud->BeginMenu(slot, "CustomSpawns (" + std::to_string(spawns.size()) + ")", IsFreezeWhileOpen(slot));
 
@@ -521,7 +521,7 @@ void ZoneMenus::OpenSpawnsMenu(CCSPlayerController* player)
 void ZoneMenus::OpenValidatorMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     const auto issues = ZoneValidator::ValidateDocument(m_store->EditableDocument(), m_store->Config().maxBeamBudget);
     auto b = m_hud->BeginMenu(slot, "Validator (" + std::to_string(issues.size()) + " issues)", IsFreezeWhileOpen(slot));
 
@@ -544,7 +544,7 @@ void ZoneMenus::OpenValidatorMenu(CCSPlayerController* player)
 void ZoneMenus::OpenStudioToolsMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     auto b = m_hud->BeginMenu(slot, "Studio & Workflow Tools", IsFreezeWhileOpen(slot));
 
     b.root->AddMenuOption("<- Back", [this](CCSPlayerController* p, ChatMenuOption&) { OpenMainMenu(p); });
@@ -553,7 +553,7 @@ void ZoneMenus::OpenStudioToolsMenu(CCSPlayerController* player)
     {
         b.root->AddMenuOption("Enter Draft Mode (Staged Editing)", [this](CCSPlayerController* p, ChatMenuOption&) {
             m_store->BeginDraft();
-            m_hud->SendChat(p->GetPlayerSlot(), "Entered Draft Mode.");
+            m_hud->SendChat(p->GetSlot(), "Entered Draft Mode.");
             OpenStudioToolsMenu(p);
         });
         if (m_store->HasDraftAutoSave())
@@ -569,7 +569,7 @@ void ZoneMenus::OpenStudioToolsMenu(CCSPlayerController* player)
     {
         b.root->AddMenuOption("Publish Draft -> Live", [this](CCSPlayerController* p, ChatMenuOption&) {
             m_store->PublishDraft(PlayerActorName(p), PlayerActorSteamId(p));
-            m_hud->SendChat(p->GetPlayerSlot(), "Draft published to Live.");
+            m_hud->SendChat(p->GetSlot(), "Draft published to Live.");
             OpenStudioToolsMenu(p);
         });
         b.root->AddMenuOption("Discard Draft", [this](CCSPlayerController* p, ChatMenuOption&) {
@@ -600,7 +600,7 @@ void ZoneMenus::OpenStudioToolsMenu(CCSPlayerController* player)
     });
     if (m_engine)
     {
-        b.root->AddText("Beams Active: " + std::to_string(m_engine->Renderer().ActiveBeamCount()) +
+        b.root->AddText("Beams Active: " + std::to_string(m_engine->Renderer().TotalManagedBeams()) +
                         " | Map: " + m_store->CurrentMap() +
                         " | HUD: " + (m_hud->HasCustomhud() ? "CustomHUD" : "CenterHTML"));
     }
@@ -611,7 +611,7 @@ void ZoneMenus::OpenStudioToolsMenu(CCSPlayerController* player)
 void ZoneMenus::OpenTrashMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     auto b = m_hud->BeginMenu(slot, "Trash Bin", IsFreezeWhileOpen(slot));
     b.root->AddMenuOption("<- Back", [this](CCSPlayerController* p, ChatMenuOption&) { OpenStudioToolsMenu(p); });
     for (const auto& t : m_store->ListTrash())
@@ -632,7 +632,7 @@ void ZoneMenus::OpenTrashMenu(CCSPlayerController* player)
 void ZoneMenus::OpenBackupsMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     const auto backups = m_store->ListBackups();
     auto b = m_hud->BeginMenu(slot, "Backups (" + std::to_string(backups.size()) + ")", IsFreezeWhileOpen(slot));
     b.root->AddMenuOption("<- Back", [this](CCSPlayerController* p, ChatMenuOption&) { OpenStudioToolsMenu(p); });
@@ -642,7 +642,7 @@ void ZoneMenus::OpenBackupsMenu(CCSPlayerController* player)
             if (m_store->RollbackToBackup(file))
             {
                 CommitDocChange(p, "Rollback", file);
-                m_hud->SendChat(p->GetPlayerSlot(), "Rolled back to: " + file);
+                m_hud->SendChat(p->GetSlot(), "Rolled back to: " + file);
             }
             OpenStudioToolsMenu(p);
         });
@@ -653,14 +653,14 @@ void ZoneMenus::OpenBackupsMenu(CCSPlayerController* player)
 void ZoneMenus::OpenProfilesMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     const auto profiles = m_store->ListProfilesForCurrentMap();
     auto b = m_hud->BeginMenu(slot, "Profiles (" + m_store->ActiveProfile() + ")", IsFreezeWhileOpen(slot));
     b.root->AddMenuOption("<- Back", [this](CCSPlayerController* p, ChatMenuOption&) { OpenStudioToolsMenu(p); });
     b.root->AddMenuOption("+ New / Switch Profile...", [this](CCSPlayerController* p, ChatMenuOption&) {
         if (!m_promptFn) return;
         m_hud->ClosePlayerMenu(p);
-        m_promptFn(p->GetPlayerSlot(), "Enter profile name (or !cancel):", [this](CCSPlayerController* pl, const std::string& name) {
+        m_promptFn(p->GetSlot(), "Enter profile name (or !cancel):", [this](CCSPlayerController* pl, const std::string& name) {
             if (!pl || name.empty()) return;
             const std::string curMap = m_store->CurrentMap();
             m_store->LoadMap(curMap, name);
@@ -691,19 +691,19 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
     const ZoneDefinition* z = m_store->FindZone(zoneId, true);
     if (!z)
     {
-        m_hud->SendChat(player->GetPlayerSlot(), m_hud->Translate(player->GetPlayerSlot(), "zones.not_found"));
+        m_hud->SendChat(player->GetSlot(), m_hud->Translate(player->GetSlot(), "zones.not_found"));
         OpenZoneListMenu(player);
         return;
     }
 
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     const bool freeze = IsFreezeWhileOpen(slot);
     auto b = m_hud->BeginMenu(slot, z->name + " [" + ShapeLabel(z->shape) + "]", freeze);
 
     if (sub == DetailSub::Main)
     {
         b.root->AddMenuOption("<- Zones List", [this](CCSPlayerController* p, ChatMenuOption&) {
-            ClearHighlightedZone(p->GetPlayerSlot());
+            ClearHighlightedZone(p->GetSlot());
             OpenZoneListMenu(p);
         });
         b.root->AddMenuOption("Enabled " + BoolTag(z->enabled), [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
@@ -727,8 +727,8 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
             if (const ZoneDefinition* zd = m_store->FindZone(zoneId, true); zd && m_engine)
             {
                 const Vec3 c = ZoneGeometry::GetCenter(*zd);
-                m_engine->MarkExemptTeleport(p->GetPlayerSlot());
-                m_engine->Push().RequestTeleport(p->GetPlayerSlot(), Vec3{c.x, c.y, zd->mins.z + 8.0f}, {});
+                m_engine->MarkExemptTeleport(p->GetSlot());
+                m_engine->Push().RequestTeleport(p->GetSlot(), Vec3{c.x, c.y, zd->mins.z + 8.0f}, {});
             }
             OpenDetailSubmenu(p, zoneId, DetailSub::Main);
         });
@@ -756,7 +756,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
         b.root->AddMenuOption("Rename Zone...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (!m_promptFn) return;
             m_hud->ClosePlayerMenu(p);
-            m_promptFn(p->GetPlayerSlot(), "New zone name:", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
+            m_promptFn(p->GetSlot(), "New zone name:", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
                 MutateZone(pl, zoneId, "Rename", [&](ZoneDefinition& zd) { zd.name = val; });
                 OpenZoneDetailMenu(pl, zoneId);
             });
@@ -764,7 +764,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
         b.root->AddMenuOption("Save As Preset...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (!m_promptFn) return;
             m_hud->ClosePlayerMenu(p);
-            m_promptFn(p->GetPlayerSlot(), "Preset display name:", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
+            m_promptFn(p->GetSlot(), "Preset display name:", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
                 if (const ZoneDefinition* zd = m_store->FindZone(zoneId, true))
                     m_store->SaveZoneAsPreset(*zd, val);
                 OpenZoneDetailMenu(pl, zoneId);
@@ -780,7 +780,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
                 zones.erase(std::remove_if(zones.begin(), zones.end(), [&](const ZoneDefinition& item) { return item.id == zoneId; }), zones.end());
                 CommitDocChange(p, "DeleteZone", copy.name);
             }
-            ClearHighlightedZone(p->GetPlayerSlot());
+            ClearHighlightedZone(p->GetSlot());
             OpenZoneListMenu(p);
         });
     }
@@ -835,7 +835,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
         b.root->AddMenuOption("Color Hex (" + z->colorHex + ")...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (!m_promptFn) return;
             m_hud->ClosePlayerMenu(p);
-            m_promptFn(p->GetPlayerSlot(), "Enter hex color (e.g. #00FF88):", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
+            m_promptFn(p->GetSlot(), "Enter hex color (e.g. #00FF88):", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
                 MutateZone(pl, zoneId, "ColorHex", [&](ZoneDefinition& zd) { zd.colorHex = val; });
                 OpenDetailSubmenu(pl, zoneId, DetailSub::Appearance);
             });
@@ -859,7 +859,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
         b.root->AddMenuOption("Callout: " + (z->calloutName.empty() ? "(none)" : z->calloutName) + "...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (!m_promptFn) return;
             m_hud->ClosePlayerMenu(p);
-            m_promptFn(p->GetPlayerSlot(), "Callout name (or 'clear'):", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
+            m_promptFn(p->GetSlot(), "Callout name (or 'clear'):", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
                 MutateZone(pl, zoneId, "Callout", [&](ZoneDefinition& zd) { zd.calloutName = (val == "clear") ? "" : val; });
                 OpenDetailSubmenu(pl, zoneId, DetailSub::Appearance);
             });
@@ -1041,7 +1041,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
         b.root->AddMenuOption("+ Add Weapon By Name...", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
             if (!m_promptFn) return;
             m_hud->ClosePlayerMenu(p);
-            m_promptFn(p->GetPlayerSlot(), "Enter weapon classname (e.g. weapon_ak47):", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
+            m_promptFn(p->GetSlot(), "Enter weapon classname (e.g. weapon_ak47):", [this, zoneId](CCSPlayerController* pl, const std::string& val) {
                 MutateZone(pl, zoneId, "AddLoadoutWeapon", [&](ZoneDefinition& zd) {
                     zd.loadoutEnabled = true;
                     zd.loadoutWeapons.push_back(val);
@@ -1125,7 +1125,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
 void ZoneMenus::OpenLinkAddTriggerMenu(CCSPlayerController* player, const std::string& zoneId)
 {
     if (!player || !m_hud) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     auto b = m_hud->BeginMenu(slot, "Link Step 1: Trigger", IsFreezeWhileOpen(slot));
     b.root->AddMenuOption("<- Back", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Links); });
     for (int i = 0; i < 4; ++i)
@@ -1141,7 +1141,7 @@ void ZoneMenus::OpenLinkAddTriggerMenu(CCSPlayerController* player, const std::s
 void ZoneMenus::OpenLinkAddActionMenu(CCSPlayerController* player, const std::string& zoneId, ZoneLinkTrigger trigger)
 {
     if (!player || !m_hud) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     auto b = m_hud->BeginMenu(slot, "Link Step 2: Action", IsFreezeWhileOpen(slot));
     b.root->AddMenuOption("<- Back", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenLinkAddTriggerMenu(p, zoneId); });
     for (int i = 0; i < 7; ++i)
@@ -1157,7 +1157,7 @@ void ZoneMenus::OpenLinkAddActionMenu(CCSPlayerController* player, const std::st
 void ZoneMenus::OpenLinkAddTargetMenu(CCSPlayerController* player, const std::string& zoneId, ZoneLinkTrigger trigger, ZoneLinkAction action)
 {
     if (!player || !m_store || !m_hud) return;
-    const int slot = player->GetPlayerSlot();
+    const int slot = player->GetSlot();
     auto b = m_hud->BeginMenu(slot, "Link Step 3: Target Zone", IsFreezeWhileOpen(slot));
     b.root->AddMenuOption("<- Back", [this, zoneId, trigger](CCSPlayerController* p, ChatMenuOption&) { OpenLinkAddActionMenu(p, zoneId, trigger); });
     for (const auto& target : m_store->EditableDocument().zones)

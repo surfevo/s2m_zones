@@ -11,6 +11,8 @@
 #include <source2mod/sdk/schema/classes/CBaseEntity.h>
 #include <source2mod/sdk/schema/classes/CBasePlayerWeapon.h>
 #include <source2mod/sdk/schema/classes/CBasePlayerWeaponVData.h>
+#include <source2mod/sdk/schema/classes/CCSPlayer_ItemServices.h>
+#include <source2mod/sdk/schema/classes/CCSPlayer_WeaponServices.h>
 #include <source2mod/sdk/schema/classes/CCSPlayerController.h>
 #include <source2mod/sdk/schema/classes/CCSPlayerPawn.h>
 #include <source2mod/sdk/schema/classes/CCSPlayer_WeaponServices.h>
@@ -346,7 +348,7 @@ HookReturn<AcquireResult> CombatHooks::OnCanAcquirePre(CanAcquireContext& ctx, b
     if (post || !ctx.services || !ctx.item || !m_deps.getEffectiveRules)
         return Action::Ignore;
 
-    CBasePlayerPawn* basePawn = ctx.services->GetPawn();
+    CBasePlayerPawn* basePawn = ctx.services->GetPlayerPawn();
     CCSPlayerController* player = basePawn ? basePawn->GetController() : nullptr;
     if (!player) return Action::Ignore;
 
@@ -396,7 +398,7 @@ HookReturn<bool> CombatHooks::OnCanUsePre(CanUseContext& ctx, bool post)
     if (post || !ctx.services || !ctx.weapon || !m_deps.getEffectiveRules)
         return Action::Ignore;
 
-    CBasePlayerPawn* basePawn = ctx.services->GetPawn();
+    CBasePlayerPawn* basePawn = ctx.services->GetPlayerPawn();
     CCSPlayerController* player = basePawn ? basePawn->GetController() : nullptr;
     if (!player) return Action::Ignore;
 
@@ -416,7 +418,7 @@ HookReturn<void> CombatHooks::OnDropWeaponPre(DropWeaponContext& ctx, bool post)
     if (post || !ctx.services || !m_deps.getEffectiveRules)
         return Action::Ignore;
 
-    CBasePlayerPawn* basePawn = ctx.services->GetPawn();
+    CBasePlayerPawn* basePawn = ctx.services->GetPlayerPawn();
     CCSPlayerController* player = basePawn ? basePawn->GetController() : nullptr;
     if (!player) return Action::Ignore;
 
