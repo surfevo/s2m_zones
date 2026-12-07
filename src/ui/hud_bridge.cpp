@@ -319,23 +319,25 @@ void HudBridge::HideAllHud(int slot) const
 void HudBridge::SendScreenFade(int slot, ColorRGBA col, uint32_t durationMs, uint32_t holdMs) const
 {
     if (!g_pSource2ModNetworkMessages) return;
-    if (auto* p = CCSPlayerController::FromSlot(slot); !p || p->IsBot() || !p->IsConnected()) return;
+    CCSPlayerController* p = CCSPlayerController::FromSlot(slot);
+    if (!p || p->IsBot() || !p->IsConnected()) return;
 
     void* msg = g_pSource2ModNetworkMessages->AllocateNetMessageByID(static_cast<int>(EBaseUserMessages::UM_Fade));
     if (!msg) return;
 
-    g_pSource2ModNetworkMessages->SetInt32(msg, "duration", static_cast<int32_t>(std::min<uint32_t>(durationMs, 30000)));
-    g_pSource2ModNetworkMessages->SetInt32(msg, "hold_time", static_cast<int32_t>(std::min<uint32_t>(holdMs, 30000)));
-    g_pSource2ModNetworkMessages->SetInt32(msg, "flags", 0x0001); // FFADE_IN
+    const auto toFixed = [](uint32_t ms) -> uint32_t {
+        return static_cast<uint32_t>((std::min<uint64_t>(ms, 60000ULL) * 512ULL) / 1000ULL);
+    };
+    const uint32_t packedColor =
+        static_cast<uint32_t>(col.r) |
+        (static_cast<uint32_t>(col.g) << 8) |
+        (static_cast<uint32_t>(col.b) << 16) |
+        (static_cast<uint32_t>(col.a) << 24);
 
-    void* clrMsg = g_pSource2ModNetworkMessages->GetMutableMessage(msg, "clr");
-    if (clrMsg)
-    {
-        g_pSource2ModNetworkMessages->SetInt32(clrMsg, "r", col.r);
-        g_pSource2ModNetworkMessages->SetInt32(clrMsg, "g", col.g);
-        g_pSource2ModNetworkMessages->SetInt32(clrMsg, "b", col.b);
-        g_pSource2ModNetworkMessages->SetInt32(clrMsg, "a", col.a);
-    }
+    g_pSource2ModNetworkMessages->SetUInt32(msg, "duration", toFixed(durationMs));
+    g_pSource2ModNetworkMessages->SetUInt32(msg, "hold_time", toFixed(holdMs));
+    g_pSource2ModNetworkMessages->SetUInt32(msg, "flags", 0x0001u); // FFADE_IN
+    g_pSource2ModNetworkMessages->SetUInt32(msg, "color", packedColor);
 
     g_pSource2ModNetworkMessages->SendMessage(msg, static_cast<int>(EBaseUserMessages::UM_Fade), CPlayerSlot(slot));
     g_pSource2ModNetworkMessages->DeallocateNetMessage(msg);
