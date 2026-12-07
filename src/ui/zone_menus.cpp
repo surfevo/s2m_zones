@@ -1225,7 +1225,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
         b.root->AddDynamicOption(
             [this, zoneId](CCSPlayerController*) {
                 const auto* zd = m_store->FindZone(zoneId, true);
-                return std::string("Voice: ") + VoiceLabel(zd ? zd->voiceMode : ZoneVoiceMode::Normal);
+                return std::string("Voice: ") + VoiceLabel(zd ? zd->voiceMode : ZoneVoiceMode::None);
             },
             [this, zoneId](CCSPlayerController* p, ChatMenuOption&) {
                 MutateZone(p, zoneId, "VoiceMode", [](ZoneDefinition& zd) { zd.voiceMode = CycleEnum(zd.voiceMode, 3); });
