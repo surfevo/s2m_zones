@@ -8,6 +8,7 @@
 #include "ui/zone_menus.h"
 
 #include <source2mod/ISource2ModApi.h>
+#include <source2mod/ISource2ModHookContexts.h>
 #include <source2mod/ISource2ModHooks.h>
 #include <source2mod/ISource2ModPermissions.h>
 #include <source2mod/sdk/schema/classes/CCSPlayerController.h>

@@ -619,6 +619,8 @@ RuntimeNotifier HudBridge::MakeNotifier()
     };
     n.hideTimer = [this](int slot) { HideTimer(slot); };
     n.showCountdown = [this](int slot, const std::string& text, float sec) { ShowCountdown(slot, text, sec); };
+    n.showStudioPrompt = [this](int slot, const std::string& key, const std::string& text) { ShowPrompt(slot, key, text, -1.0f); };
+    n.hideStudioPrompt = [this](int slot) { HidePrompt(slot); };
     n.sendScreenFade = [this](int slot, ColorRGBA col, uint32_t dur, uint32_t hold) {
         SendScreenFade(slot, col, dur, hold);
     };

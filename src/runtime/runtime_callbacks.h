@@ -28,6 +28,8 @@ struct RuntimeNotifier
     std::function<void(int slot, const std::string& tag, const std::string& timeStr, const std::string& sub)> showTimer;
     std::function<void(int slot)> hideTimer;
     std::function<void(int slot, const std::string& text, float sec)> showCountdown;
+    std::function<void(int slot, const std::string& key, const std::string& text)> showStudioPrompt;
+    std::function<void(int slot)> hideStudioPrompt;
     std::function<void(int slot, ColorRGBA col, uint32_t durationMs, uint32_t holdMs)> sendScreenFade;
     std::function<std::string(int slot, const char* phraseKey)> tr;
     std::function<std::string(int slot, const char* phraseKey, const std::vector<std::string>& args)> trFmt;

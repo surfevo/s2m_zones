@@ -5,6 +5,7 @@
 #include <game/shared/in_buttons.h>
 #include <source2mod/ISource2ModApi.h>
 #include <source2mod/ISource2ModEntities.h>
+#include <source2mod/ISource2ModHookContexts.h>
 #include <source2mod/ISource2ModHooks.h>
 #include <source2mod/ISource2ModPermissions.h>
 #include <source2mod/ISource2ModPlugin.h>
