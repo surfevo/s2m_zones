@@ -1,0 +1,14 @@
+{
+  "id": "surf_zone",
+  "display_name": "Surf & Düşük Yerçekimi (0.4x + NoBlock)",
+  "description": "Düşük yerçekimi, çarpışma kapalı ve düşme hasarsız surf alanı.",
+  "template": {
+    "color_hex": "#BF00FF",
+    "show_border": false,
+    "gravity": true,
+    "gravity_scale": 0.4,
+    "no_fall_damage": true,
+    "no_block": true,
+    "tags": ["surf"]
+  }
+}

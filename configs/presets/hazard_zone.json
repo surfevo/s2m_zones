@@ -1,0 +1,14 @@
+{
+  "id": "hazard_zone",
+  "display_name": "Tehlikeli Alan / Radyasyon (15 HP/sn)",
+  "description": "Bölge içinde duranlara saniye başına hasar uygular ve ekranı kırmızıya boyar.",
+  "template": {
+    "color_hex": "#FF4400",
+    "show_border": true,
+    "border_style": "Pulse",
+    "hazard_damage_per_second": 15.0,
+    "screen_fade_color_hex": "#FF2200",
+    "screen_fade_alpha": 50,
+    "tags": ["hazard"]
+  }
+}

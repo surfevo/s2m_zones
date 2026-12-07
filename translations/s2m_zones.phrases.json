@@ -1,0 +1,142 @@
+{
+  "chat.no_permission": {
+    "tr": "Bu komutu kullanmak için yetkiniz yok.",
+    "en": "You do not have permission to use this command."
+  },
+  "chat.zone_enter": {
+    "#format": "{1:s}",
+    "tr": "Giriş: {1}",
+    "en": "Entered: {1}"
+  },
+  "chat.zone_exit": {
+    "#format": "{1:s}",
+    "tr": "Çıkış: {1}",
+    "en": "Exited: {1}"
+  },
+  "chat.blocked_generic": {
+    "#format": "{1:s}",
+    "tr": "{1} bölgesine girişiniz engellendi.",
+    "en": "Entry to zone {1} is blocked."
+  },
+  "chat.blocked_permission": {
+    "#format": "{1:s}",
+    "tr": "{1} için gerekli yetkiniz yok.",
+    "en": "You lack permission to enter {1}."
+  },
+  "chat.blocked_capacity": {
+    "#format": "{1:s}",
+    "tr": "{1} maksimum kapasiteye ulaştı.",
+    "en": "{1} has reached maximum capacity."
+  },
+  "chat.blocked_queued": {
+    "#format": "{1:s}",
+    "tr": "{1} dolu — sıraya alındınız!",
+    "en": "{1} is full — you joined the queue!"
+  },
+  "chat.blocked_oneway": {
+    "#format": "{1:s}",
+    "tr": "{1} tek yönlü geçittir — bu yönden geçiş kapalı.",
+    "en": "{1} is a one-way zone — passage from this side is blocked."
+  },
+  "chat.queue_promoted": {
+    "#format": "{1:s}",
+    "tr": "'{1}' sıranız geldi, içeri alındınız!",
+    "en": "Your turn in '{1}' has arrived!"
+  },
+  "chat.anticamp_warn": {
+    "#format": "{1:s}",
+    "tr": "{1}: Kamp yapmayın!",
+    "en": "{1}: Stop camping!"
+  },
+  "chat.anticamp_damage": {
+    "tr": "Kamp cezası (-10 HP)!",
+    "en": "Anti-camp penalty (-10 HP)!"
+  },
+  "chat.anticamp_slay": {
+    "tr": "Kamp süresi dolduğu için öldürüldünüz!",
+    "en": "You were slain for camping!"
+  },
+  "chat.koth_captured_t": {
+    "#format": "{1:s}",
+    "tr": "T Takımı '{1}' bölgesini ele geçirdi!",
+    "en": "T Team captured '{1}'!"
+  },
+  "chat.koth_captured_ct": {
+    "#format": "{1:s}",
+    "tr": "CT Takımı '{1}' bölgesini ele geçirdi!",
+    "en": "CT Team captured '{1}'!"
+  },
+  "chat.race_start": {
+    "#format": "{1:s}",
+    "tr": "Yarış Başladı: {1}",
+    "en": "Race Started: {1}"
+  },
+  "chat.race_checkpoint": {
+    "#format": "{1:s}",
+    "tr": "Ara Nokta #{1}",
+    "en": "Checkpoint #{1}"
+  },
+  "chat.race_finish": {
+    "#format": "{1:s},{2:s},{3:s}",
+    "tr": "{1}: {2}sn | Maks Hız: {3} u/s",
+    "en": "{1}: {2}s | Peak Speed: {3} u/s"
+  },
+  "chat.race_missing_cp": {
+    "#format": "{1:s}",
+    "tr": "Tüm ara noktalardan geçmelisiniz ({1}).",
+    "en": "You must pass all checkpoints ({1})."
+  },
+  "chat.ctf_pickup": {
+    "#format": "{1:s}",
+    "tr": "{1} bayrağı kaptı!",
+    "en": "{1} picked up the flag!"
+  },
+  "chat.ctf_capture": {
+    "#format": "{1:s}",
+    "tr": "{1} bayrağı teslim etti (+$1500)!",
+    "en": "{1} captured the flag (+$1500)!"
+  },
+  "chat.duel_joined": {
+    "#format": "{1:s}",
+    "tr": "1v1 Düello sırasına katıldınız! (Sıra: {1})",
+    "en": "Joined 1v1 Duel queue! (Queued: {1})"
+  },
+  "chat.duel_started": {
+    "#format": "{1:s},{2:s}",
+    "tr": "1v1 DÜELLO: {1} vs {2}",
+    "en": "1v1 DUEL: {1} vs {2}"
+  },
+  "chat.stuck_success": {
+    "tr": "Anti-Stuck: Güvenli bir konuma taşındınız.",
+    "en": "Anti-Stuck: Teleported to a safe spot."
+  },
+  "chat.stuck_cooldown": {
+    "#format": "{1:s}",
+    "tr": "!stuck için {1}sn bekleyin.",
+    "en": "Wait {1}s before using !stuck."
+  },
+  "chat.prompt_cancelled": {
+    "tr": "Metin girişi iptal edildi.",
+    "en": "Text input cancelled."
+  },
+  "chat.testmode_on": {
+    "tr": "Admin Test Modu: AÇIK (Bypass devre dışı — normal oyuncu gibi test ediyorsunuz).",
+    "en": "Admin Test Mode: ON (Bypass disabled — testing as a normal player)."
+  },
+  "chat.testmode_off": {
+    "tr": "Admin Test Modu: KAPALI (Normal admin bypass aktif).",
+    "en": "Admin Test Mode: OFF (Normal admin bypass active)."
+  },
+  "chat.validator_clean": {
+    "tr": "Bölge denetimi temiz: Hiçbir çakışma veya hata bulunamadı.",
+    "en": "Zone validation clean: No conflicts or errors found."
+  },
+  "studio.draw_started": {
+    "tr": "Çizim başladı: [Sol Tık / E] Nokta, [R] Izgara, [F] Yükseklik, [Sağ Tık] İptal.",
+    "en": "Drawing started: [M1 / E] Point, [R] Grid, [F] Height, [M2] Cancel."
+  },
+  "studio.grab_started": {
+    "tr": "Live Face-Grab başladı: Yüzeye bakıp [Sol Tık / E] onaylayın, [R] Izgara, [Sağ Tık] İptal.",
+    "en": "Live Face-Grab started: Aim to resize face, [M1 / E] confirm, [R] Grid, [M2] Cancel."
+  }
+}

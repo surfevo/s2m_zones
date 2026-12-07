@@ -1,0 +1,18 @@
+{
+  "chat_prefix": "[Zones]",
+  "default_grid_size": 8.0,
+  "default_height": 128.0,
+  "beam_width": 1.5,
+  "beam_lod_distance": 2600.0,
+  "max_beam_budget": 512,
+  "freeze_while_menu_open": false,
+  "chat_enter_exit_messages": true,
+  "use_customhud": true,
+  "floor_snap_default": true,
+  "require_permission": true,
+  "permissions": [
+    "zones.admin",
+    "zones.builder"
+  ],
+  "bypass_permission": "zones.bypass"
+}

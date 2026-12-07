@@ -1,0 +1,17 @@
+{
+  "id": "arena_loadout",
+  "display_name": "AWP Arena Loadout (Çıkışta Geri Yükle)",
+  "description": "Girene AWP + Deagle ve 100 HP/Zırh verir, çıkınca eski envanteri geri yükler.",
+  "template": {
+    "color_hex": "#FFD60A",
+    "show_border": true,
+    "border_style": "CornerPosts",
+    "loadout_enabled": true,
+    "loadout_weapons": ["weapon_awp", "weapon_deagle"],
+    "loadout_health": 100,
+    "loadout_armor": 100,
+    "loadout_helmet": true,
+    "restore_loadout_on_exit": true,
+    "tags": ["arena_loadout"]
+  }
+}

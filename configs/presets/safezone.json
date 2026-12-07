@@ -1,0 +1,23 @@
+{
+  "id": "safezone",
+  "display_name": "Güvenli Bölge (SafeZone + Şifa + AntiFlash)",
+  "description": "Ölümsüzlük, çift yönlü hasar koruması, şifa, zırh ve bomba/flash kalkanı.",
+  "template": {
+    "color_hex": "#00FF66",
+    "show_border": true,
+    "border_style": "FloorOnly",
+    "god_mode": true,
+    "no_damage_out": true,
+    "no_damage_in": true,
+    "no_fall_damage": true,
+    "projectile_blocker": true,
+    "anti_flash": true,
+    "heal": true,
+    "heal_per_second": 15.0,
+    "heal_max": 100,
+    "armor": true,
+    "armor_per_second": 15.0,
+    "armor_max": 100,
+    "tags": ["safezone"]
+  }
+}

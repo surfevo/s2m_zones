@@ -1,0 +1,19 @@
+{
+  "id": "aim_barrier",
+  "display_name": "Akıllı Aim Sınır Engeli (1vX veya 120sn)",
+  "description": "Herhangi bir takımda 1 kişi kalana veya 120sn geçene kadar girişi engeller.",
+  "template": {
+    "color_hex": "#FF3B30",
+    "show_border": true,
+    "border_style": "Wireframe",
+    "block_entry": true,
+    "disable_block_when_condition": {
+      "match_mode": "Any",
+      "rules": [
+        { "any_team_alive_at_most": 1 },
+        { "round_elapsed_at_least_seconds": 120.0 }
+      ]
+    },
+    "tags": ["aim_barrier"]
+  }
+}
