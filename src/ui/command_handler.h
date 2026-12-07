@@ -48,7 +48,6 @@ private:
     void OnZonesCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs& args, bool post);
     void OnStuckCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs& args, bool post);
     void OnDuelCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs& args, bool post);
-    void OnZoneHudCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs& args, bool post);
     void OnRaceTopCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs& args, bool post);
 
     HookReturn<void> OnPlayerChat(PlayerChatContext& ctx, bool post);

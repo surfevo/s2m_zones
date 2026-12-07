@@ -507,9 +507,7 @@ JsonValue JsonCodec::SerializeConfig(const PluginConfig& cfg)
     obj.Set("beam_width", cfg.beamWidth);
     obj.Set("beam_lod_distance", cfg.beamLodDistance);
     obj.Set("max_beam_budget", cfg.maxBeamBudget);
-    obj.Set("freeze_while_menu_open", cfg.freezeWhileMenuOpen);
     obj.Set("chat_enter_exit_messages", cfg.chatEnterExitMessages);
-    obj.Set("use_customhud", cfg.useCustomHud);
     obj.Set("floor_snap_default", cfg.floorSnapDefault);
     obj.Set("require_permission", cfg.requirePermission);
     obj.Set("permissions", StringVecToJson(cfg.permissions));
@@ -527,9 +525,7 @@ PluginConfig JsonCodec::DeserializeConfig(const JsonValue& obj, const PluginConf
     cfg.beamWidth = obj.GetFloat("beam_width", cfg.beamWidth);
     cfg.beamLodDistance = obj.GetFloat("beam_lod_distance", cfg.beamLodDistance);
     cfg.maxBeamBudget = obj.GetInt("max_beam_budget", cfg.maxBeamBudget);
-    cfg.freezeWhileMenuOpen = obj.GetBool("freeze_while_menu_open", cfg.freezeWhileMenuOpen);
     cfg.chatEnterExitMessages = obj.GetBool("chat_enter_exit_messages", cfg.chatEnterExitMessages);
-    cfg.useCustomHud = obj.GetBool("use_customhud", cfg.useCustomHud);
     cfg.floorSnapDefault = obj.GetBool("floor_snap_default", cfg.floorSnapDefault);
     cfg.requirePermission = obj.GetBool("require_permission", cfg.requirePermission);
     JsonToStringVec(obj.Find("permissions"), cfg.permissions);

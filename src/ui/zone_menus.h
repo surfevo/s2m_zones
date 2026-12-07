@@ -48,9 +48,6 @@ public:
     bool TogglePersistentBorders(CCSPlayerController* player);
     bool IsPersistentBordersEnabled(int slot) const { return m_persistentBorders.count(slot) > 0; }
 
-    bool IsFreezeWhileOpen(int slot) const;
-    bool ToggleFreezeWhileOpen(CCSPlayerController* player);
-
     void SetHighlightedZone(int slot, const std::string& zoneId);
     void ClearHighlightedZone(int slot);
 
@@ -106,7 +103,6 @@ private:
 
     std::unordered_set<int> m_persistentBorders;
     std::unordered_map<int, std::string> m_highlightedZones;
-    std::unordered_map<int, bool> m_freezeWhileOpen;
 };
 
 } // namespace s2m_zones

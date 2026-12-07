@@ -21,11 +21,8 @@ public:
     const char* GetAuthor() override { return "Devrim"; }
     const char* GetName() override { return "S2M Zones"; }
     const char* GetDescription() override { return "Standalone C++20 Zone Studio, Rules, Modes & Dual Public API"; }
-    const char* GetVersion() override { return "1.0.2"; }
+    const char* GetVersion() override { return "1.0.3"; }
 
-    void OnAllSource2ModPluginsLoaded() override;
-    void OnPluginLoad(PluginId id, const char* pszName) override;
-    void OnPluginUnload(PluginId id, const char* pszName) override;
     void OnLevelInit(
         const char* pszMapName,
         const char* pszMapEntities,

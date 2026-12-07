@@ -100,10 +100,6 @@ void CommandHandler::Load()
         reg("duel", duelFn);
         reg("duello", duelFn);
 
-        reg("zonehud", [this](const Source2ModCommandContext& ctx, const Source2ModCommandArgs& args, bool post) {
-            OnZoneHudCommand(ctx, args, post);
-        });
-
         auto topFn = [this](const Source2ModCommandContext& ctx, const Source2ModCommandArgs& args, bool post) {
             OnRaceTopCommand(ctx, args, post);
         };
@@ -600,14 +596,6 @@ void CommandHandler::OnDuelCommand(const Source2ModCommandContext& ctx, const So
     CCSPlayerController* p = CCSPlayerController::FromSlot(ctx.GetPlayerSlot());
     if (!p) return;
     m_engine->Modes().JoinDuelQueue(p, SafeCurTime());
-}
-
-void CommandHandler::OnZoneHudCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs&, bool post)
-{
-    if (post || !m_hud) return;
-    CCSPlayerController* p = CCSPlayerController::FromSlot(ctx.GetPlayerSlot());
-    if (!p) return;
-    m_hud->ToggleHudOptOut(p);
 }
 
 void CommandHandler::OnRaceTopCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs& args, bool post)

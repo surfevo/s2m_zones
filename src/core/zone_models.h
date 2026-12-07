@@ -385,9 +385,7 @@ struct PluginConfig
     float beamWidth = 1.5f;
     float beamLodDistance = 2600.0f;
     int maxBeamBudget = 512;
-    bool freezeWhileMenuOpen = false;
     bool chatEnterExitMessages = true;
-    bool useCustomHud = false;
     bool floorSnapDefault = true;
     bool requirePermission = true;
     std::vector<std::string> permissions{"zones.admin", "zones.builder"};

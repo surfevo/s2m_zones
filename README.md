@@ -17,10 +17,10 @@ Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detour
 
 > Replace the placeholder image paths below by placing your screenshots inside `docs/images/` (or paste GitHub issue/PR image URLs directly).
 
-| Zone Editor & Live Face-Grab | Panorama HUD & Zone Cards |
+| Zone Editor & Live Face-Grab | CenterHTML Menus |
 | :---: | :---: |
-| ![Zone Editor & Live Face-Grab](docs/images/zones-editor.png) | ![Panorama HUD & Zone Menus](docs/images/zones-hud.png) |
-| *4-shape aim editor with grid/floor snap & face-grab* | *Hybrid `CustomhudManager_s2m` UI with `CenterHtmlMenu` fallback* |
+| ![Zone Editor & Live Face-Grab](docs/images/zones-editor.png) | ![CenterHTML Zone Menus](docs/images/zones-hud.png) |
+| *4-shape aim editor with grid/floor snap & face-grab* | *Native Source2Mod `CenterHtmlMenu` + Chat UI* |
 
 | Race / Parkour & Modes | Zone Inspector & Validator |
 | :---: | :---: |
@@ -55,7 +55,7 @@ Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detour
 - **Mirror Zone:** Mirror zones across X/Y axes (swaps `T <-> CT`).
 - **Zone Validator:** Detects rule conflicts, broken link/target IDs, degenerate geometry, and beam budget overruns.
 - **Workflow Safety:** Presets (`configs/presets/*.json`), **Draft Mode** + auto-save, **Undo/Redo** (up to 50 steps), **Trash Bin** restore, **Backups** rollback, and **Map Profiles**.
-- **Hybrid UI:** Uses `CustomhudManager_s2m` (`HudMenu`, cards, toasts, progress bars, timers, countdowns, prompts) when installed and falls back automatically to `CenterHtmlMenu` + Chat. Players can toggle HUD overlays via `!zonehud` (saved with `ISource2ModCookies`).
+- **CenterHTML + Chat UI:** Uses Source2Mod's native `CenterHtmlMenu` and Chat/Center notifications with zero extra UI plugin dependencies.
 
 ---
 
@@ -63,9 +63,8 @@ Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detour
 
 1. Download the latest release archive for Linux or Windows from [GitHub Releases](https://github.com/surfevo/s2m_zones/releases) (or build from source below).
 2. Extract the `addons/` folder into your CS2 server's `game/csgo/` directory.
-3. *(Optional)* Install `CustomhudManager_s2m` if you want Panorama HUD menus and zone cards; otherwise `CenterHtmlMenu` + Chat is used automatically.
-4. Configure `zones.admin`, `zones.builder`, and `zones.bypass` in your Source2Mod `permissions.json`.
-5. Restart the server or load the plugin, then open the zone menu in-game with `!zones`.
+3. Configure `zones.admin`, `zones.builder`, and `zones.bypass` in your Source2Mod `permissions.json`.
+4. Restart the server or load the plugin, then open the zone menu in-game with `!zones`.
 
 ---
 
@@ -105,7 +104,6 @@ Aliases: `!zones`, `!zone`, `!zn`, `!bolge`, console `s2m_zones` / `sm_zones` / 
 | --- | --- |
 | `!stuck` / `!unstuck` | Escape if stuck inside a zone or geometry |
 | `!duel` / `!duello` | Join or leave the 1v1 Duel Queue |
-| `!zonehud` | Toggle `s2m_zones` Panorama HUD overlays |
 | `!ztop [course]` / `!pb [course]` | View Race/Parkour top records |
 
 ### Permissions
@@ -154,7 +152,6 @@ s2m_zones/
 - CMake 3.18+
 - C++20 compiler (MSVC 2022 / Clang / GCC)
 - [Source2Mod SDK](https://github.com/Source2Mod/source2mod-sdk) (resolved via `SOURCE2MOD_SDK` env var, `vendor/source2mod-sdk`, or CMake `FetchContent`)
-- Optional: `CustomhudManager_s2m` (`ICustomhudManager.h`) for Panorama HUD menus & cards
 
 ### Build Plugin & Unit Tests
 ```bash

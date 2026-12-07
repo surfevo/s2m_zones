@@ -66,7 +66,6 @@ void ZoneMenus::OnPlayerDisconnected(int slot)
 {
     m_persistentBorders.erase(slot);
     m_highlightedZones.erase(slot);
-    m_freezeWhileOpen.erase(slot);
 }
 
 bool ZoneMenus::TogglePersistentBorders(CCSPlayerController* player)
@@ -82,22 +81,6 @@ bool ZoneMenus::TogglePersistentBorders(CCSPlayerController* player)
     m_persistentBorders.insert(slot);
     m_hud->SendChat(slot, m_hud->Translate(slot, "zones.borders_on"));
     return true;
-}
-
-bool ZoneMenus::IsFreezeWhileOpen(int slot) const
-{
-    if (auto it = m_freezeWhileOpen.find(slot); it != m_freezeWhileOpen.end())
-        return it->second;
-    return m_store ? m_store->Config().freezeWhileMenuOpen : false;
-}
-
-bool ZoneMenus::ToggleFreezeWhileOpen(CCSPlayerController* player)
-{
-    if (!player) return false;
-    const int slot = player->GetSlot();
-    const bool next = !IsFreezeWhileOpen(slot);
-    m_freezeWhileOpen[slot] = next;
-    return next;
 }
 
 void ZoneMenus::SetHighlightedZone(int slot, const std::string& zoneId)
@@ -311,12 +294,11 @@ void ZoneMenus::OpenMainMenu(CCSPlayerController* player)
 {
     if (!player || !m_store || !m_hud) return;
     const int slot = player->GetSlot();
-    const bool freeze = IsFreezeWhileOpen(slot);
     const std::string title = m_store->IsDraftMode()
         ? ("Zones Studio [DRAFT] (" + std::to_string(m_store->EditableDocument().zones.size()) + ")")
         : ("Zones Studio (" + std::to_string(m_store->EditableDocument().zones.size()) + ")");
 
-    auto b = m_hud->BeginMenu(slot, title, freeze);
+    auto b = m_hud->BeginMenu(slot, title);
 
     b.root->AddMenuOption("Draw Zone (Aim)", [this](CCSPlayerController* p, ChatMenuOption&) {
         OpenDrawMenu(p);
@@ -374,13 +356,6 @@ void ZoneMenus::OpenMainMenu(CCSPlayerController* player)
         [this](CCSPlayerController* p, ChatMenuOption&) {
             if (m_studio) m_studio->ToggleFloorSnap(p);
         }).StayOnPage = true;
-    b.root->AddDynamicOption(
-        [this](CCSPlayerController* p) {
-            return std::string("Menu Freeze ") + BoolTag(p && IsFreezeWhileOpen(p->GetSlot()));
-        },
-        [this](CCSPlayerController* p, ChatMenuOption&) {
-            ToggleFreezeWhileOpen(p);
-        }).StayOnPage = true;
 
     m_hud->OpenMenu(player, std::move(b));
 }
@@ -389,7 +364,7 @@ void ZoneMenus::OpenDrawMenu(CCSPlayerController* player)
 {
     if (!player || !m_store || !m_studio) return;
     const int slot = player->GetSlot();
-    auto b = m_hud->BeginMenu(slot, "Draw New Zone", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Draw New Zone");
 
     auto startDraw = [this](CCSPlayerController* p, ZoneShape shape) {
         m_hud->ClosePlayerMenu(p);
@@ -443,7 +418,7 @@ void ZoneMenus::OpenZoneListMenu(CCSPlayerController* player)
     if (!player || !m_store) return;
     const int slot = player->GetSlot();
     const auto& doc = m_store->EditableDocument();
-    auto b = m_hud->BeginMenu(slot, "Zones List (" + std::to_string(doc.zones.size()) + ")", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Zones List (" + std::to_string(doc.zones.size()) + ")");
 
     b.root->AddMenuOption("[Back]", [this](CCSPlayerController* p, ChatMenuOption&) { OpenMainMenu(p); });
     if (doc.zones.empty())
@@ -468,7 +443,7 @@ void ZoneMenus::OpenPresetsMenu(CCSPlayerController* player, const std::string& 
     if (!player || !m_store) return;
     const int slot = player->GetSlot();
     const std::string title = applyTargetZoneId.empty() ? "Zone Presets (Create Box)" : "Apply Preset To Zone";
-    auto b = m_hud->BeginMenu(slot, title, IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, title);
 
     b.root->AddMenuOption("[Back]", [this, applyTargetZoneId](CCSPlayerController* p, ChatMenuOption&) {
         if (applyTargetZoneId.empty()) OpenMainMenu(p);
@@ -500,7 +475,7 @@ void ZoneMenus::OpenSpawnsMenu(CCSPlayerController* player)
     if (!player || !m_store) return;
     const int slot = player->GetSlot();
     auto& spawns = m_store->EditableDocument().spawns;
-    auto b = m_hud->BeginMenu(slot, "CustomSpawns (" + std::to_string(spawns.size()) + ")", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "CustomSpawns (" + std::to_string(spawns.size()) + ")");
 
     b.root->AddMenuOption("[Back]", [this](CCSPlayerController* p, ChatMenuOption&) { OpenMainMenu(p); });
 
@@ -544,7 +519,7 @@ void ZoneMenus::OpenValidatorMenu(CCSPlayerController* player)
     if (!player || !m_store) return;
     const int slot = player->GetSlot();
     const auto issues = ZoneValidator::ValidateDocument(m_store->EditableDocument(), m_store->Config().maxBeamBudget);
-    auto b = m_hud->BeginMenu(slot, "Validator (" + std::to_string(issues.size()) + " issues)", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Validator (" + std::to_string(issues.size()) + " issues)");
 
     b.root->AddMenuOption("[Back]", [this](CCSPlayerController* p, ChatMenuOption&) { OpenMainMenu(p); });
     if (issues.empty())
@@ -566,7 +541,7 @@ void ZoneMenus::OpenStudioToolsMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
     const int slot = player->GetSlot();
-    auto b = m_hud->BeginMenu(slot, "Studio / Workflow Tools", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Studio / Workflow Tools");
 
     b.root->AddMenuOption("[Back]", [this](CCSPlayerController* p, ChatMenuOption&) { OpenMainMenu(p); });
 
@@ -622,7 +597,7 @@ void ZoneMenus::OpenStudioToolsMenu(CCSPlayerController* player)
     if (m_engine)
     {
         b.root->AddText("Beams:" + std::to_string(m_engine->Renderer().TotalManagedBeams()) +
-                        " | " + (m_hud->HasCustomhud() ? "CustomHUD" : "CenterHTML"));
+                        " | CenterHTML");
     }
 
     m_hud->OpenMenu(player, std::move(b));
@@ -632,7 +607,7 @@ void ZoneMenus::OpenTrashMenu(CCSPlayerController* player)
 {
     if (!player || !m_store) return;
     const int slot = player->GetSlot();
-    auto b = m_hud->BeginMenu(slot, "Trash Bin", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Trash Bin");
     b.root->AddMenuOption("[Back]", [this](CCSPlayerController* p, ChatMenuOption&) { OpenStudioToolsMenu(p); });
     for (const auto& t : m_store->ListTrash())
     {
@@ -654,7 +629,7 @@ void ZoneMenus::OpenBackupsMenu(CCSPlayerController* player)
     if (!player || !m_store) return;
     const int slot = player->GetSlot();
     const auto backups = m_store->ListBackups();
-    auto b = m_hud->BeginMenu(slot, "Backups (" + std::to_string(backups.size()) + ")", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Backups (" + std::to_string(backups.size()) + ")");
     b.root->AddMenuOption("[Back]", [this](CCSPlayerController* p, ChatMenuOption&) { OpenStudioToolsMenu(p); });
     for (const auto& file : backups)
     {
@@ -675,7 +650,7 @@ void ZoneMenus::OpenProfilesMenu(CCSPlayerController* player)
     if (!player || !m_store) return;
     const int slot = player->GetSlot();
     const auto profiles = m_store->ListProfilesForCurrentMap();
-    auto b = m_hud->BeginMenu(slot, "Profiles (" + m_store->ActiveProfile() + ")", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Profiles (" + m_store->ActiveProfile() + ")");
     b.root->AddMenuOption("[Back]", [this](CCSPlayerController* p, ChatMenuOption&) { OpenStudioToolsMenu(p); });
     b.root->AddMenuOption("+ New / Switch Profile...", [this](CCSPlayerController* p, ChatMenuOption&) {
         if (!m_promptFn) return;
@@ -717,8 +692,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
     }
 
     const int slot = player->GetSlot();
-    const bool freeze = IsFreezeWhileOpen(slot);
-    auto b = m_hud->BeginMenu(slot, z->name + " [" + ShapeLabel(z->shape) + "]", freeze);
+    auto b = m_hud->BeginMenu(slot, z->name + " [" + ShapeLabel(z->shape) + "]");
 
     if (sub == DetailSub::Main)
     {
@@ -1275,7 +1249,7 @@ void ZoneMenus::OpenLinkAddTriggerMenu(CCSPlayerController* player, const std::s
 {
     if (!player || !m_hud) return;
     const int slot = player->GetSlot();
-    auto b = m_hud->BeginMenu(slot, "Link Step 1: Trigger", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Link Step 1: Trigger");
     b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenDetailSubmenu(p, zoneId, DetailSub::Links); });
     for (int i = 0; i < 4; ++i)
     {
@@ -1291,7 +1265,7 @@ void ZoneMenus::OpenLinkAddActionMenu(CCSPlayerController* player, const std::st
 {
     if (!player || !m_hud) return;
     const int slot = player->GetSlot();
-    auto b = m_hud->BeginMenu(slot, "Link Step 2: Action", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Link Step 2: Action");
     b.root->AddMenuOption("[Back]", [this, zoneId](CCSPlayerController* p, ChatMenuOption&) { OpenLinkAddTriggerMenu(p, zoneId); });
     for (int i = 0; i < 7; ++i)
     {
@@ -1307,7 +1281,7 @@ void ZoneMenus::OpenLinkAddTargetMenu(CCSPlayerController* player, const std::st
 {
     if (!player || !m_store || !m_hud) return;
     const int slot = player->GetSlot();
-    auto b = m_hud->BeginMenu(slot, "Link Step 3: Target Zone", IsFreezeWhileOpen(slot));
+    auto b = m_hud->BeginMenu(slot, "Link Step 3: Target Zone");
     b.root->AddMenuOption("[Back]", [this, zoneId, trigger](CCSPlayerController* p, ChatMenuOption&) { OpenLinkAddActionMenu(p, zoneId, trigger); });
     for (const auto& target : m_store->EditableDocument().zones)
     {

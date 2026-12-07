@@ -5,9 +5,7 @@
   "beam_width": 1.5,
   "beam_lod_distance": 2600.0,
   "max_beam_budget": 512,
-  "freeze_while_menu_open": false,
   "chat_enter_exit_messages": true,
-  "use_customhud": false,
   "floor_snap_default": true,
   "require_permission": true,
   "permissions": [

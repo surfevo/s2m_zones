@@ -54,19 +54,6 @@ target_include_directories(s2m_zones PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/public
 )
 
-if (EXISTS "${CMAKE_SOURCE_DIR}/s2m/CustomhudManager_s2m/public/customhudmanager/ICustomhudManager.h")
-    target_include_directories(s2m_zones PRIVATE "${CMAKE_SOURCE_DIR}/s2m/CustomhudManager_s2m/public")
-    target_compile_definitions(s2m_zones PRIVATE S2M_ZONES_HAS_CUSTOMHUD=1)
-elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../s2m/CustomhudManager_s2m/public/customhudmanager/ICustomhudManager.h")
-    target_include_directories(s2m_zones PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../s2m/CustomhudManager_s2m/public")
-    target_compile_definitions(s2m_zones PRIVATE S2M_ZONES_HAS_CUSTOMHUD=1)
-elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/customhudmanager/ICustomhudManager.h")
-    target_include_directories(s2m_zones PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party")
-    target_compile_definitions(s2m_zones PRIVATE S2M_ZONES_HAS_CUSTOMHUD=1)
-else()
-    target_compile_definitions(s2m_zones PRIVATE S2M_ZONES_HAS_CUSTOMHUD=0)
-endif()
-
 if (MSVC)
     target_compile_options(s2m_zones PRIVATE /utf-8)
     target_compile_definitions(s2m_zones PRIVATE NOMINMAX)

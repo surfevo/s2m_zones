@@ -4,21 +4,15 @@
 #include "core/zone_types.h"
 #include "runtime/runtime_callbacks.h"
 
-#include <source2mod/ISource2ModCookies.h>
 #include <source2mod/ISource2ModMenus.h>
 #include <source2mod/ISource2ModPlugin.h>
 #include <source2mod/ISource2ModTypes.h>
 
 #include <cstdint>
-#include <deque>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-#if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
-#include <customhudmanager/ICustomhudManager.h>
-#endif
 
 class CCSPlayerController;
 
@@ -32,15 +26,8 @@ public:
     void Load();
     void Unload();
 
-    void OnAllPluginsLoaded();
-    void OnPluginLoad(PluginId id, const char* name);
-    void OnPluginUnload(PluginId id);
     void OnClientDisconnected(int slot);
     void OnTick(); // Safely retires closed menus outside option callbacks
-
-    bool HasCustomhud() const;
-    bool IsHudEnabledForPlayer(int slot) const;
-    bool ToggleHudOptOut(CCSPlayerController* player);
 
     RuntimeNotifier MakeNotifier();
 
@@ -65,16 +52,16 @@ public:
 
     void SendScreenFade(int slot, ColorRGBA col, uint32_t durationMs, uint32_t holdMs) const;
 
-    // Hybrid menu ownership & opening (HudMenu when CustomhudManager is loaded, CenterHtmlMenu fallback)
+    // CenterHTML menu ownership & opening
     struct MenuBuilder
     {
         IBaseMenu* root = nullptr;
         std::vector<std::unique_ptr<IBaseMenu>> owned;
 
-        IBaseMenu* AddPage(int slot, const HudBridge& bridge, const std::string& title, bool freezeWhileOpen);
+        IBaseMenu* AddPage(int slot, const HudBridge& bridge, const std::string& title);
     };
 
-    MenuBuilder BeginMenu(int slot, const std::string& title, bool freezeWhileOpen);
+    MenuBuilder BeginMenu(int slot, const std::string& title);
     void OpenMenu(CCSPlayerController* player, MenuBuilder&& builder);
     void ClosePlayerMenu(CCSPlayerController* player);
 
@@ -85,20 +72,10 @@ private:
         std::vector<std::unique_ptr<IBaseMenu>> owned;
     };
 
-    void AcquireCustomhud();
     void LoadTranslations();
-    std::unique_ptr<IBaseMenu> CreateMenuInstance(int slot, const std::string& title, bool freezeWhileOpen) const;
+    std::unique_ptr<CenterHtmlMenu> CreateMenuInstance(int slot, const std::string& title) const;
 
     const PluginConfig* m_config = nullptr;
-    PluginId m_customhudPluginId = 0;
-#if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
-    ICustomhudManager* m_customhud = nullptr;
-#else
-    void* m_customhud = nullptr;
-#endif
-
-    Source2ModCookieId m_hudOptOutCookie = 0;
-    mutable std::unordered_map<int, bool> m_hudOptOutCache;
 
     uint64_t m_nextMenuGen = 1;
     std::unordered_map<int, ActiveSlotMenu> m_activeMenus;

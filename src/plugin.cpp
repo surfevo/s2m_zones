@@ -110,21 +110,6 @@ bool S2MZonesPlugin::Unload(char* error, size_t maxlen)
     return true;
 }
 
-void S2MZonesPlugin::OnAllSource2ModPluginsLoaded()
-{
-    m_hud.OnAllPluginsLoaded();
-}
-
-void S2MZonesPlugin::OnPluginLoad(PluginId id, const char* pszName)
-{
-    m_hud.OnPluginLoad(id, pszName);
-}
-
-void S2MZonesPlugin::OnPluginUnload(PluginId id, const char*)
-{
-    m_hud.OnPluginUnload(id);
-}
-
 void S2MZonesPlugin::OnLevelInit(
     const char* pszMapName,
     const char*,

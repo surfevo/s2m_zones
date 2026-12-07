@@ -7,18 +7,6 @@
     "tr": "Bu komutu kullanmak için yetkiniz yok.",
     "en": "You do not have permission to use this command."
   },
-  "zones.menu_prev": {
-    "tr": "Önceki",
-    "en": "Prev"
-  },
-  "zones.menu_next": {
-    "tr": "Sonraki",
-    "en": "Next"
-  },
-  "zones.menu_close": {
-    "tr": "Kapat",
-    "en": "Close"
-  },
   "zones.cancelled": {
     "tr": "İşlem iptal edildi.",
     "en": "Action cancelled."
@@ -39,14 +27,6 @@
   "zones.not_found": {
     "tr": "Bölge bulunamadı.",
     "en": "Zone not found."
-  },
-  "zones.hud_disabled": {
-    "tr": "Zones HUD arayüzü kapatıldı.",
-    "en": "Zones HUD disabled."
-  },
-  "zones.hud_enabled": {
-    "tr": "Zones HUD arayüzü açıldı.",
-    "en": "Zones HUD enabled."
   },
   "chat.zone_enter": {
     "#format": "{1:s}",
