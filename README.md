@@ -5,7 +5,7 @@
 [![Game](https://img.shields.io/badge/CS2-Dedicated%20Server-orange.svg)](https://www.counter-strike.net/)
 [![GitHub](https://img.shields.io/badge/GitHub-surfevo%2Fs2m__zones-181717.svg?logo=github)](https://github.com/surfevo/s2m_zones)
 
-Standalone, zero-GC **C++20** zone management, in-game drawing studio, gameplay rule engine, game mode framework, and dual public API plugin for **Counter-Strike 2 (Source2Mod)**.
+Standalone, zero-GC **C++20** zone management, in-game zone editor, gameplay rule engine, game mode framework, and dual public API plugin for **Counter-Strike 2 (Source2Mod)**.
 
 Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detours).
 
@@ -17,10 +17,10 @@ Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detour
 
 > Replace the placeholder image paths below by placing your screenshots inside `docs/images/` (or paste GitHub issue/PR image URLs directly).
 
-| Studio & Live Face-Grab | Panorama HUD & Zone Cards |
+| Zone Editor & Live Face-Grab | Panorama HUD & Zone Cards |
 | :---: | :---: |
-| ![Zones Studio & Live Face-Grab](docs/images/zones-studio.png) | ![Panorama HUD & Zone Menus](docs/images/zones-hud.png) |
-| *4-shape aim studio with grid/floor snap & face-grab* | *Hybrid `CustomhudManager_s2m` UI with `CenterHtmlMenu` fallback* |
+| ![Zone Editor & Live Face-Grab](docs/images/zones-editor.png) | ![Panorama HUD & Zone Menus](docs/images/zones-hud.png) |
+| *4-shape aim editor with grid/floor snap & face-grab* | *Hybrid `CustomhudManager_s2m` UI with `CenterHtmlMenu` fallback* |
 
 | Race / Parkour & Modes | Zone Inspector & Validator |
 | :---: | :---: |
@@ -48,8 +48,8 @@ Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detour
 - **Zone Loadout:** Give weapons/HP/armor/helmet on enter and optionally restore previous loadout on exit.
 - **Mini Zone Links:** Chain triggers (`OnEnter`, `OnExit`, `OnCaptureT`, `OnCaptureCT`) to actions (`Enable`, `Disable`, `Toggle`, `TimedEnable`, `TimedDisable`, `SetColor`, `ToggleBlockEntry`).
 
-### In-Game Studio & QoL
-- **4-Shape Aim Studio** with grid snap, **Floor Snap**, and **Live Face-Grab** (stretch individual faces in real time).
+### In-Game Editor & QoL
+- **4-Shape Aim Editor** with grid snap, **Floor Snap**, and **Live Face-Grab** (stretch individual faces in real time).
 - **Zone Inspector:** `!zone inspect` / `!zone look` opens the aimed zone directly.
 - **Admin Test Mode:** Toggle rule bypass while testing zones live.
 - **Mirror Zone:** Mirror zones across X/Y axes (swaps `T <-> CT`).
@@ -65,7 +65,7 @@ Built purely against the **Source2Mod stable tier ABI** (no raw `KHOOK_*` detour
 2. Extract the `addons/` folder into your CS2 server's `game/csgo/` directory.
 3. *(Optional)* Install `CustomhudManager_s2m` if you want Panorama HUD menus and zone cards; otherwise `CenterHtmlMenu` + Chat is used automatically.
 4. Configure `zones.admin`, `zones.builder`, and `zones.bypass` in your Source2Mod `permissions.json`.
-5. Restart the server or load the plugin, then open the studio in-game with `!zones`.
+5. Restart the server or load the plugin, then open the zone menu in-game with `!zones`.
 
 ---
 
@@ -76,7 +76,7 @@ Aliases: `!zones`, `!zone`, `!zn`, `!bolge`, console `s2m_zones` / `sm_zones` / 
 
 | Command | Description |
 | --- | --- |
-| `!zones` | Open the Zones Studio main menu |
+| `!zones` | Open the Zones main menu |
 | `!zones draw <box\|cyl\|sphere\|poly> [name]` | Start aim-based zone drawing |
 | `!zones quickbox [name]` | Create a quick 192x192 box around you |
 | `!zones grab <idOrName>` | Start Live Face-Grab on a zone |
@@ -110,7 +110,7 @@ Aliases: `!zones`, `!zone`, `!zn`, `!bolge`, console `s2m_zones` / `sm_zones` / 
 
 ### Permissions
 - `zones.admin` — Full zone, reload, and guest builder management.
-- `zones.builder` — Zone studio & editing access.
+- `zones.builder` — Zone creation & editing access.
 - `zones.bypass` — Bypass entry blocks and zone restrictions.
 
 ---
@@ -137,7 +137,7 @@ s2m_zones/
 │   ├── core/                      # Pure C++20 geometry, spatial index, rules, JSON, validator
 │   ├── runtime/                   # Engine, combat hooks, push, loadout, renderer, modes
 │   ├── storage/                   # Map JSON persistence, draft, undo/redo, trash, backups
-│   ├── studio/                    # Aim tracer & interactive drawing studio
+│   ├── studio/                    # Aim tracer & interactive zone editor
 │   ├── ui/                        # HudBridge, ZoneMenus, CommandHandler
 │   └── plugin.{h,cpp}             # Source2Mod plugin entrypoint
 ├── tests/
