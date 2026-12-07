@@ -31,7 +31,8 @@ public:
         Vec3 point,
         float maxDrop,
         Vec3& outSnapped,
-        CBaseEntity* ignore = nullptr);
+        CBaseEntity* ignore = nullptr,
+        Vec3 surfaceNormal = {0.0f, 0.0f, 1.0f});
 
     static bool HasPlayerClearance(Vec3 feetPos, CBaseEntity* ignore = nullptr);
 

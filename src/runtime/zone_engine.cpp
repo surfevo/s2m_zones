@@ -152,7 +152,11 @@ void ZoneEngine::OnMapLoaded(const std::string& mapName)
     m_linkRuntime.ResetAll();
     m_roundStartTime = SafeCurTime();
     m_renderer.Forget(m_roundStartTime, 0.6f);
-    m_renderer.SetBeamParams(m_store->Config().beamWidth, m_store->Config().beamLodDistance);
+    if (m_store)
+    {
+        m_store->LoadMap(mapName);
+        m_renderer.SetBeamParams(m_store->Config().beamWidth, m_store->Config().beamLodDistance);
+    }
     RebuildSpatialIndex();
     if (m_apiCallbacks.onMapLoaded) m_apiCallbacks.onMapLoaded(mapName);
 }
@@ -1349,10 +1353,10 @@ void ZoneEngine::PlayZoneSound(CCSPlayerController* player, const std::string& s
 bool ZoneEngine::HasAnyPermission(CCSPlayerController* player, const std::vector<std::string>& perms) const
 {
     if (!player || perms.empty() || !g_pSource2ModPermissions) return false;
-    const uint64_t sid = player->GetSteamID();
+    const CPlayerSlot slot = player->GetPlayerSlot();
     for (const auto& p : perms)
     {
-        if (!p.empty() && g_pSource2ModPermissions->HasPermission(sid, p.c_str()))
+        if (!p.empty() && g_pSource2ModPermissions->PlayerHasPermission(slot, p.c_str()))
             return true;
     }
     return false;
@@ -1366,7 +1370,7 @@ bool ZoneEngine::PlayerHasBypass(CCSPlayerController* player, const ZoneDefiniti
 
     if (m_store && !m_store->Config().bypassPermission.empty() && g_pSource2ModPermissions)
     {
-        if (g_pSource2ModPermissions->HasPermission(player->GetSteamID(), m_store->Config().bypassPermission.c_str()))
+        if (g_pSource2ModPermissions->PlayerHasPermission(player->GetPlayerSlot(), m_store->Config().bypassPermission.c_str()))
             return true;
     }
     return HasAnyPermission(player, zone.bypassPermissions);

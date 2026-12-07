@@ -116,8 +116,14 @@ void ZoneRenderer::Sync(
 
 void ZoneRenderer::DrawPreview(int slot, const std::vector<BeamSegment>& segments, ColorRGBA color, float widthScale)
 {
+    if (segments.empty())
+    {
+        ClearPreview(slot);
+        return;
+    }
+
     BeamPool& pool = m_previews[slot];
-    SyncPool(pool, segments, color, m_beamWidth * widthScale);
+    SyncPool(pool, segments, color, m_beamWidth * widthScale, false);
     if (!g_pSource2ModTransmit) return;
 
     for (auto& h : pool.beams)
@@ -285,7 +291,7 @@ void ZoneRenderer::ApplyTransmit(
     }
 }
 
-void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segments, ColorRGBA color, float width)
+void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segments, ColorRGBA color, float width, bool defaultVisible)
 {
     while (pool.beams.size() > segments.size())
     {
@@ -329,7 +335,7 @@ void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segm
                 continue;
             }
 
-            if (CBeam* rep = CreateBeam(start, end, color, width))
+            if (CBeam* rep = CreateBeam(start, end, color, width, defaultVisible))
             {
                 pool.beams[i] = rep->GetHandle();
                 const BeamSnapshot snap{start, end, color, width};
@@ -339,7 +345,7 @@ void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segm
         }
         else
         {
-            if (CBeam* created = CreateBeam(start, end, color, width))
+            if (CBeam* created = CreateBeam(start, end, color, width, defaultVisible))
             {
                 pool.beams.push_back(created->GetHandle());
                 pool.snapshots.push_back({start, end, color, width});
@@ -348,18 +354,19 @@ void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segm
     }
 }
 
-CBeam* ZoneRenderer::CreateBeam(Vec3 start, Vec3 end, ColorRGBA color, float width)
+CBeam* ZoneRenderer::CreateBeam(Vec3 start, Vec3 end, ColorRGBA color, float width, bool defaultVisible)
 {
     if (!g_pSource2ModEntities) return nullptr;
     CBeam* beam = CBeam::New("beam");
     if (!beam) return nullptr;
     beam->DispatchSpawn();
+    beam->m_bTurnedOff = false;
     const Vector sPos(start.x, start.y, start.z);
     beam->Teleport(&sPos, nullptr, nullptr);
     beam->m_vecEndPos = Vector(end.x, end.y, end.z);
     ApplyBeamStyle(beam, color, width);
     if (g_pSource2ModTransmit)
-        g_pSource2ModTransmit->HookEntity(beam, true);
+        g_pSource2ModTransmit->HookEntity(beam, defaultVisible);
     return beam;
 }
 

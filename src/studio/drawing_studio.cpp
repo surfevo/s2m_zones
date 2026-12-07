@@ -6,6 +6,7 @@
 
 #include <game/shared/in_buttons.h>
 #include <source2mod/ISource2ModApi.h>
+#include <source2mod/ISource2ModMenus.h>
 #include <source2mod/ISource2ModPlugin.h>
 #include <source2mod/sdk/schema/classes/CCSPlayerController.h>
 #include <source2mod/sdk/schema/classes/CCSPlayerPawn.h>
@@ -28,6 +29,14 @@ float SafeCurTime()
 {
     CGlobalVars* gv = GetGlobalVars();
     return gv ? gv->curtime : 0.0f;
+}
+
+void AddAimMarker(std::vector<BeamSegment>& segs, Vec3 pos, float postHeight, float crossRadius = 16.0f)
+{
+    segs.push_back({{pos.x - crossRadius, pos.y, pos.z + 1.0f}, {pos.x + crossRadius, pos.y, pos.z + 1.0f}});
+    segs.push_back({{pos.x, pos.y - crossRadius, pos.z + 1.0f}, {pos.x, pos.y + crossRadius, pos.z + 1.0f}});
+    if (postHeight > 0.0f)
+        segs.push_back({pos, {pos.x, pos.y, pos.z + postHeight}});
 }
 } // namespace
 
@@ -239,7 +248,11 @@ bool DrawingStudio::MirrorZone(
     const std::string newName = m_store->NextFreeZoneName(src->name + "_M");
     ZoneDefinition mirrored = ZoneGeometry::MirrorZone(*src, mirrorX, pivot, newId, newName);
     m_store->EditableDocumentMut().zones.push_back(mirrored);
-    m_store->Save();
+    if (m_store->IsDraftMode())
+        m_store->SaveDraftAutoSave();
+    else
+        m_store->Save(true);
+    m_store->NotifyDocumentChanged();
 
     if (outNewId) *outNewId = newId;
     return true;
@@ -252,6 +265,7 @@ void DrawingStudio::Cancel(int slot)
     auto cb = std::move(it->second.onCancelled);
     m_sessions.erase(it);
     if (m_renderer) m_renderer->ClearPreview(slot);
+    if (m_notifier.hideStudioPrompt) m_notifier.hideStudioPrompt(slot);
     if (cb) cb();
 }
 
@@ -263,6 +277,7 @@ void DrawingStudio::CancelAll()
     {
         m_sessions.erase(slot);
         if (m_renderer) m_renderer->ClearPreview(slot);
+        if (m_notifier.hideStudioPrompt) m_notifier.hideStudioPrompt(slot);
     }
 }
 
@@ -272,6 +287,7 @@ void DrawingStudio::OnPlayerDisconnected(int slot)
     m_adminTestMode.erase(slot);
     m_sessions.erase(slot);
     if (m_renderer) m_renderer->ClearPreview(slot);
+    if (m_notifier.hideStudioPrompt) m_notifier.hideStudioPrompt(slot);
 }
 
 void DrawingStudio::OnTick(float now)
@@ -303,7 +319,7 @@ void DrawingStudio::OnTick(float now)
                 (!s.point1.has_value() || s.mode == StudioMode::PolygonZone))
             {
                 Vec3 snapped{};
-                if (AimTracer::TryFloorSnap(rawAim, 128.0f, snapped, pawn))
+                if (AimTracer::TryFloorSnap(rawAim, 128.0f, snapped, pawn, normal))
                     rawAim = snapped;
             }
             s.currentAim = AimTracer::SnapVec(rawAim, s.gridSize);
@@ -315,7 +331,8 @@ void DrawingStudio::OnTick(float now)
 
         RenderPreview(slot, s);
 
-        if (m_notifier.showStudioPrompt && (now - s.lastHintTime) >= 0.25f)
+        const bool menuOpen = g_pSource2ModMenus && g_pSource2ModMenus->GetActiveMenu(player) != nullptr;
+        if (m_notifier.showStudioPrompt && !menuOpen && (now - s.lastHintTime) >= 0.25f)
         {
             s.lastHintTime = now;
             if (s.mode == StudioMode::LiveFaceGrab)
@@ -462,13 +479,18 @@ void DrawingStudio::HandlePrimaryAction(CCSPlayerController* player, DrawSession
                 target->radius = s.grabWorking.radius;
                 target->height = s.grabWorking.height;
                 ZoneGeometry::SyncEnvelope(*target);
-                m_store->Save();
+                if (m_store->IsDraftMode())
+                    m_store->SaveDraftAutoSave();
+                else
+                    m_store->Save(true);
+                m_store->NotifyDocumentChanged();
             }
         }
         auto cb = std::move(s.onGrabCompleted);
         const std::string zId = s.grabZoneId;
         m_sessions.erase(slot);
         if (m_renderer) m_renderer->ClearPreview(slot);
+        if (m_notifier.hideStudioPrompt) m_notifier.hideStudioPrompt(slot);
         if (cb) cb(zId);
         return;
     }
@@ -526,6 +548,7 @@ void DrawingStudio::HandlePrimaryAction(CCSPlayerController* player, DrawSession
     auto cb = std::move(s.onDrawCompleted);
     m_sessions.erase(slot);
     if (m_renderer) m_renderer->ClearPreview(slot);
+    if (m_notifier.hideStudioPrompt) m_notifier.hideStudioPrompt(slot);
     if (cb) cb(zone);
 }
 
@@ -548,6 +571,7 @@ void DrawingStudio::CompletePolygonZone(CCSPlayerController* player, DrawSession
     auto cb = std::move(s.onDrawCompleted);
     m_sessions.erase(slot);
     if (m_renderer) m_renderer->ClearPreview(slot);
+    if (m_notifier.hideStudioPrompt) m_notifier.hideStudioPrompt(slot);
     if (cb) cb(zone);
 }
 
@@ -570,6 +594,8 @@ void DrawingStudio::UpdateLiveFaceGrab(CCSPlayerController* player, DrawSession&
     float tNormal = 0.0f;
     if (std::fabs(denom) > 1e-4f)
     {
+        const float u = (b * e - c * d) / denom;
+        if (u < 0.0f) return;
         tNormal = (a * e - b * d) / denom;
     }
     tNormal = std::clamp(AimTracer::Snap(tNormal, s.gridSize), -2048.0f, 2048.0f);
@@ -586,24 +612,71 @@ void DrawingStudio::RenderPreview(int slot, const DrawSession& s)
     if (s.mode == StudioMode::LiveFaceGrab)
     {
         ZoneGeometry::BuildRenderSegments(s.grabWorking, ZoneBorderStyle::Wireframe, m_previewSegs);
+        if (s.grabLocked)
+            AddAimMarker(m_previewSegs, s.grabAnchorPoint, 0.0f, 12.0f);
         const ColorRGBA col = s.grabLocked ? ColorRGBA{255, 210, 40, 255} : ColorRGBA{80, 220, 255, 220};
         m_renderer->DrawPreview(slot, m_previewSegs, col, 1.8f);
         return;
     }
 
-    const ColorRGBA col{0, 255, 130, 230};
-    if (s.mode == StudioMode::BoxZone && s.point1.has_value())
+    if (s.mode == StudioMode::PolygonZone)
+    {
+        if (s.polyPoints.empty())
+        {
+            AddAimMarker(m_previewSegs, s.currentAim, s.height);
+            m_renderer->DrawPreview(slot, m_previewSegs, ColorRGBA{0, 220, 255, 240});
+            return;
+        }
+
+        const float h = std::max(ZoneGeometry::MinSize, s.height);
+        for (size_t i = 0; i < s.polyPoints.size(); ++i)
+        {
+            const Vec3 p = s.polyPoints[i];
+            m_previewSegs.push_back({p, {p.x, p.y, p.z + h}});
+            if (i + 1 < s.polyPoints.size())
+            {
+                const Vec3 nxt = s.polyPoints[i + 1];
+                m_previewSegs.push_back({p, nxt});
+                m_previewSegs.push_back({{p.x, p.y, p.z + h}, {nxt.x, nxt.y, nxt.z + h}});
+            }
+        }
+        const Vec3 last = s.polyPoints.back();
+        const Vec3 cur = s.currentAim;
+        m_previewSegs.push_back({last, cur});
+        m_previewSegs.push_back({{last.x, last.y, last.z + h}, {cur.x, cur.y, cur.z + h}});
+        m_previewSegs.push_back({cur, {cur.x, cur.y, cur.z + h}});
+        if (s.polyPoints.size() >= 2)
+        {
+            const Vec3 first = s.polyPoints.front();
+            m_previewSegs.push_back({cur, first});
+            m_previewSegs.push_back({{cur.x, cur.y, cur.z + h}, {first.x, first.y, first.z + h}});
+        }
+        AddAimMarker(m_previewSegs, cur, 0.0f, 12.0f);
+        m_renderer->DrawPreview(slot, m_previewSegs, ColorRGBA{0, 255, 130, 240});
+        return;
+    }
+
+    if (!s.point1.has_value())
+    {
+        AddAimMarker(m_previewSegs, s.currentAim, s.height);
+        m_renderer->DrawPreview(slot, m_previewSegs, ColorRGBA{0, 220, 255, 240});
+        return;
+    }
+
+    const ColorRGBA col{0, 255, 130, 240};
+    if (s.mode == StudioMode::BoxZone)
     {
         const auto [mins, maxs] = ZoneGeometry::BoxFromCorners(*s.point1, s.currentAim, s.height);
         ZoneDefinition tmp;
         tmp.shape = ZoneShape::Box;
         ZoneGeometry::ApplyBox(tmp, mins, maxs);
         ZoneGeometry::BuildRenderSegments(tmp, ZoneBorderStyle::Wireframe, m_previewSegs);
+        AddAimMarker(m_previewSegs, s.currentAim, 0.0f, 12.0f);
         m_renderer->DrawPreview(slot, m_previewSegs, col);
         return;
     }
 
-    if ((s.mode == StudioMode::CylinderZone || s.mode == StudioMode::SphereZone) && s.point1.has_value())
+    if (s.mode == StudioMode::CylinderZone || s.mode == StudioMode::SphereZone)
     {
         const Vec3 p1 = *s.point1;
         const float dx = s.currentAim.x - p1.x;
@@ -616,15 +689,7 @@ void DrawingStudio::RenderPreview(int slot, const DrawSession& s)
         tmp.height = s.height;
         ZoneGeometry::SyncEnvelope(tmp);
         ZoneGeometry::BuildRenderSegments(tmp, ZoneBorderStyle::Wireframe, m_previewSegs);
-        m_renderer->DrawPreview(slot, m_previewSegs, col);
-        return;
-    }
-
-    if (s.mode == StudioMode::PolygonZone && !s.polyPoints.empty())
-    {
-        for (size_t i = 0; i + 1 < s.polyPoints.size(); ++i)
-            m_previewSegs.push_back({s.polyPoints[i], s.polyPoints[i + 1]});
-        m_previewSegs.push_back({s.polyPoints.back(), s.currentAim});
+        AddAimMarker(m_previewSegs, s.currentAim, 0.0f, 12.0f);
         m_renderer->DrawPreview(slot, m_previewSegs, col);
     }
 }

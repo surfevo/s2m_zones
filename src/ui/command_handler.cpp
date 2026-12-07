@@ -162,15 +162,15 @@ bool CommandHandler::HasAdminAccess(CCSPlayerController* player) const
     if (!player) return true; // server console
     if (m_store && !m_store->Config().requirePermission) return true;
     if (!g_pSource2ModPermissions) return false;
-    const uint64_t sid = player->GetSteamID();
-    if (sid == 0) return false;
-    if (g_pSource2ModPermissions->HasPermission(sid, "zones.admin"))
+    const CPlayerSlot pSlot = player->GetPlayerSlot();
+    if (g_pSource2ModPermissions->PlayerHasPermission(pSlot, "zones.admin"))
         return true;
     if (m_store)
     {
         for (const auto& perm : m_store->Config().permissions)
         {
-            if (perm == "zones.admin" && g_pSource2ModPermissions->HasPermission(sid, perm.c_str()))
+            if (perm != "zones.builder" && !perm.empty() &&
+                g_pSource2ModPermissions->PlayerHasPermission(pSlot, perm.c_str()))
                 return true;
         }
     }
@@ -183,8 +183,8 @@ bool CommandHandler::HasBuilderAccess(CCSPlayerController* player) const
     if (HasAdminAccess(player)) return true;
     const uint64_t sid = player->GetSteamID();
     if (sid != 0 && m_guestBuilders.count(sid) > 0) return true;
-    if (sid != 0 && g_pSource2ModPermissions &&
-        g_pSource2ModPermissions->HasPermission(sid, "zones.builder"))
+    if (g_pSource2ModPermissions &&
+        g_pSource2ModPermissions->PlayerHasPermission(player->GetPlayerSlot(), "zones.builder"))
     {
         return true;
     }
@@ -538,13 +538,16 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
         else if (sType == "poly" || sType == "polygon") shape = ZoneShape::Polygon;
 
         const std::string zname = args.ArgC() >= 4 ? args.Arg(3) : m_store->NextFreeZoneName("Zone");
-        m_studio->StartZoneDraw(player, zname, shape, [this, player, actorName](const ZoneDefinition& created) {
-            m_store->PushUndo(actorName, player->GetSteamID(), "DrawZone", created.name);
+        CHandle<CCSPlayerController> hPlayer = player->GetHandle();
+        m_studio->StartZoneDraw(player, zname, shape, [this, hPlayer, actorName](const ZoneDefinition& created) {
+            CCSPlayerController* pl = hPlayer.Get();
+            const uint64_t sid = pl ? pl->GetSteamID() : 0ULL;
+            m_store->PushUndo(actorName, sid, "DrawZone", created.name);
             m_store->EditableDocumentMut().zones.push_back(created);
             if (m_store->IsDraftMode()) m_store->SaveDraftAutoSave();
             else m_store->Save(true);
             m_store->NotifyDocumentChanged();
-            if (m_menus) m_menus->OpenZoneDetailMenu(player, created.id);
+            if (pl && m_menus) m_menus->OpenZoneDetailMenu(pl, created.id);
         });
         return;
     }
@@ -553,8 +556,10 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
     {
         const ZoneDefinition* found = m_store->FindZone(args.Arg(2), true);
         if (!found) { Reply(ctx, "Zone not found."); return; }
-        m_studio->StartLiveFaceGrab(player, found->id, [this, player](const std::string& zid) {
-            if (m_menus) m_menus->OpenZoneDetailMenu(player, zid);
+        CHandle<CCSPlayerController> hPlayer = player->GetHandle();
+        m_studio->StartLiveFaceGrab(player, found->id, [this, hPlayer](const std::string& zid) {
+            if (CCSPlayerController* pl = hPlayer.Get(); pl && m_menus)
+                m_menus->OpenZoneDetailMenu(pl, zid);
         });
         return;
     }

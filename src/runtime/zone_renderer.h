@@ -73,9 +73,9 @@ private:
         std::string colorHex;
     };
 
-    void SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segments, ColorRGBA color, float width);
+    void SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segments, ColorRGBA color, float width, bool defaultVisible = true);
     void DestroyPool(BeamPool& pool);
-    CBeam* CreateBeam(Vec3 start, Vec3 end, ColorRGBA color, float width);
+    CBeam* CreateBeam(Vec3 start, Vec3 end, ColorRGBA color, float width, bool defaultVisible = true);
     static void ApplyBeamStyle(CBeam* beam, ColorRGBA color, float width);
 
     void SyncGhostTrail();

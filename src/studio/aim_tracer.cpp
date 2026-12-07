@@ -51,13 +51,8 @@ bool AimTracer::GetEyeRay(CCSPlayerController* player, Vec3& outOrigin, Vec3& ou
     CCSPlayerPawn* pawn = player->GetPlayerPawn();
     if (!pawn || !pawn->IsAlive()) return false;
 
-    const Vector absOrigin = pawn->GetAbsOrigin();
-    const Vector viewOffset = pawn->m_vecViewOffset().m_vecZ() != 0.0f
-                                  ? Vector(pawn->m_vecViewOffset().m_vecX(),
-                                           pawn->m_vecViewOffset().m_vecY(),
-                                           pawn->m_vecViewOffset().m_vecZ())
-                                  : Vector(0.0f, 0.0f, 64.0f);
-    outOrigin = {absOrigin.x + viewOffset.x, absOrigin.y + viewOffset.y, absOrigin.z + viewOffset.z};
+    const Vector eyePos = pawn->GetEyePosition();
+    outOrigin = {eyePos.x, eyePos.y, eyePos.z};
 
     const QAngle eyeAng = pawn->GetEyeAngles();
     outDir = AnglesToForward({eyeAng.x, eyeAng.y, eyeAng.z});
@@ -76,18 +71,18 @@ bool AimTracer::TryGetAimHit(
     if (!GetEyeRay(player, origin, dir)) return false;
 
     CCSPlayerPawn* pawn = player->GetPlayerPawn();
-    CTraceFilterSimple filter(pawn, MASK_SHOT);
+    CTraceFilterSimple filter(pawn, MASK_SOLID);
+    filter.m_nInteractsExclude |= (CONTENTS_PLAYER | CONTENTS_PLAYER_CLIP);
     if (ignoreExtra)
         filter.SetPassEntity(1, ignoreExtra);
 
     Ray_t ray;
-    ray.Init(ToSdkVec(origin), ToSdkVec(origin + dir * maxDist));
     const TraceResult tr = g_pSource2ModTrace->TraceShapeEx(
         ToSdkVec(origin), ToSdkVec(origin + dir * maxDist), &filter, &ray);
 
-    if (tr.DidHit())
+    if (tr.DidHit() && !tr.IsAllSolid())
     {
-        outPos = FromSdkVec(tr.HitPoint());
+        outPos = FromSdkVec(tr.HasExactHit() ? tr.HitPoint() : tr.EndPos());
         outNormal = FromSdkVec(tr.Normal());
     }
     else
@@ -98,19 +93,25 @@ bool AimTracer::TryGetAimHit(
     return true;
 }
 
-bool AimTracer::TryFloorSnap(Vec3 point, float maxDrop, Vec3& outSnapped, CBaseEntity* ignore)
+bool AimTracer::TryFloorSnap(Vec3 point, float maxDrop, Vec3& outSnapped, CBaseEntity* ignore, Vec3 surfaceNormal)
 {
     outSnapped = point;
     if (!g_pSource2ModTrace) return false;
 
-    const Vec3 start{point.x, point.y, point.z + 8.0f};
-    const Vec3 end{point.x, point.y, point.z - std::max(8.0f, maxDrop)};
+    Vec3 base = point;
+    if (std::fabs(surfaceNormal.z) < 0.7f)
+        base = point + surfaceNormal * 2.0f;
+
+    const Vec3 start{base.x, base.y, base.z + 8.0f};
+    const Vec3 end{base.x, base.y, base.z - std::max(8.0f, maxDrop)};
     TraceOptions opts;
-    opts.InteractsWith = MASK_PLAYERSOLID;
+    opts.InteractsWith = MASK_SOLID;
+    opts.InteractsExclude = CONTENTS_PLAYER | CONTENTS_PLAYER_CLIP;
     const TraceResult tr = g_pSource2ModTrace->TraceEndShape(ToSdkVec(start), ToSdkVec(end), ignore, &opts);
     if (tr.DidHit() && !tr.IsAllSolid() && tr.Normal().z > 0.5f)
     {
-        outSnapped = {point.x, point.y, tr.HitPoint().z};
+        const Vector hit = tr.HasExactHit() ? tr.HitPoint() : tr.EndPos();
+        outSnapped = {base.x, base.y, hit.z};
         return true;
     }
     return false;
@@ -123,6 +124,7 @@ bool AimTracer::HasPlayerClearance(Vec3 feetPos, CBaseEntity* ignore)
     const Vector maxs(16.0f, 16.0f, 70.0f);
     TraceOptions opts;
     opts.InteractsWith = MASK_PLAYERSOLID;
+    opts.InteractsExclude = CONTENTS_PLAYER;
     const Vector p = ToSdkVec(feetPos);
     const TraceResult tr = g_pSource2ModTrace->TraceHullShape(p, p, mins, maxs, ignore, &opts);
     return !tr.DidHit() && !tr.IsAllSolid();

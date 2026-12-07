@@ -4,6 +4,7 @@
 #include <source2mod/ISource2ModClients.h>
 #include <source2mod/ISource2ModNetworkMessages.h>
 #include <source2mod/ISource2ModPaths.h>
+#include <source2mod/ISource2ModScheduler.h>
 #include <source2mod/ISource2ModTranslations.h>
 #include <source2mod/sdk/schema/classes/CCSPlayerController.h>
 #include <source2mod/sdk/schema/enums/EBaseUserMessages.h>
@@ -62,6 +63,21 @@ bool ReadWholeFile(const fs::path& p, std::string& out)
     return !out.empty();
 }
 
+std::string SanitizeCenterHtml(const std::string& s)
+{
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s)
+    {
+        if (c == '<') out += '(';
+        else if (c == '>') out += ')';
+        else if (c == '&') out += '+';
+        else if (c == '\n') out += " - ";
+        else if (c != '\r') out.push_back(c);
+    }
+    return out;
+}
+
 } // namespace
 
 void HudBridge::Initialize(const PluginConfig* config)
@@ -96,6 +112,7 @@ void HudBridge::Unload()
     }
     m_activeMenus.clear();
     m_retiredMenus.clear();
+    m_retiredPrev.clear();
     m_hudOptOutCache.clear();
     m_customhud = nullptr;
     m_customhudPluginId = 0;
@@ -136,8 +153,10 @@ void HudBridge::OnClientDisconnected(int slot)
 
 void HudBridge::OnTick()
 {
+    m_retiredPrev.clear();
     if (!m_retiredMenus.empty())
     {
+        m_retiredPrev = std::move(m_retiredMenus);
         m_retiredMenus.clear();
     }
 }
@@ -512,6 +531,10 @@ std::unique_ptr<IBaseMenu> HudBridge::CreateMenuInstance(int slot, const std::st
         menu->PrevText = Translate(slot, "zones.menu_prev");
         menu->NextText = Translate(slot, "zones.menu_next");
         menu->CloseText = Translate(slot, "zones.menu_close");
+        menu->SetItemsPerPage(6);
+        menu->SetPostSelectAction(PostSelectAction::Nothing);
+        menu->SetExitButton(true);
+        menu->SetTimeout(0);
         return menu;
     }
 #endif
@@ -522,6 +545,10 @@ std::unique_ptr<IBaseMenu> HudBridge::CreateMenuInstance(int slot, const std::st
     menu->EnabledColor = "green";
     menu->DisabledColor = "grey";
     menu->CloseColor = "red";
+    menu->SetItemsPerPage(6);
+    menu->SetPostSelectAction(PostSelectAction::Nothing);
+    menu->SetExitButton(true);
+    menu->SetTimeout(0);
     return menu;
 }
 
@@ -555,7 +582,18 @@ void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
 
     const uint64_t gen = m_nextMenuGen++;
     IBaseMenu* root = builder.root;
-    root->SetEndHandler([this, slot, gen](CCSPlayerController*, MenuEndReason) {
+    if (auto* centerMenu = dynamic_cast<CenterHtmlMenu*>(root))
+    {
+        centerMenu->SetTitle(SanitizeCenterHtml(centerMenu->Title()));
+        for (auto& opt : centerMenu->Options())
+        {
+            opt.Text = SanitizeCenterHtml(opt.Text);
+        }
+    }
+
+    root->SetEndHandler([this, slot, gen](CCSPlayerController*, MenuEndReason reason) {
+        if (reason == MenuEndReason::Replaced)
+            return;
         auto it = m_activeMenus.find(slot);
         if (it != m_activeMenus.end() && it->second.generation == gen)
         {
@@ -569,29 +607,65 @@ void HudBridge::OpenMenu(CCSPlayerController* player, MenuBuilder&& builder)
     active.owned = std::move(builder.owned);
     m_activeMenus[slot] = std::move(active);
 
-#if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
-    if (auto* hudMenu = dynamic_cast<HudMenu*>(root))
-    {
-        if (m_customhud && g_pPluginAPI)
-        {
-            m_customhud->OpenMenu(g_pPluginAPI, CPlayerSlot(slot), hudMenu);
+    auto openNow = [this, slot, gen, root](CCSPlayerController* p) {
+        if (!p) return;
+        auto it = m_activeMenus.find(slot);
+        if (it == m_activeMenus.end() || it->second.generation != gen)
             return;
-        }
-    }
-#endif
-    if (auto* centerMenu = dynamic_cast<CenterHtmlMenu*>(root))
-    {
-        if (g_pSource2ModMenus)
+
+#if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
+        if (auto* hudMenu = dynamic_cast<HudMenu*>(root))
         {
-            g_pSource2ModMenus->OpenCenterHtmlMenu(player, centerMenu);
+            if (m_customhud && g_pPluginAPI)
+            {
+                m_customhud->OpenMenu(g_pPluginAPI, CPlayerSlot(slot), hudMenu);
+                return;
+            }
         }
+#endif
+        if (auto* centerMenu = dynamic_cast<CenterHtmlMenu*>(root))
+        {
+            if (g_pSource2ModMenus)
+            {
+                g_pSource2ModMenus->OpenCenterHtmlMenu(p, centerMenu);
+            }
+        }
+    };
+
+    if (g_pSource2ModScheduler)
+    {
+        CHandle<CCSPlayerController> hPlayer = player->GetHandle();
+        g_pSource2ModScheduler->NextFrame([openNow, hPlayer]() {
+            if (CCSPlayerController* p = hPlayer.Get())
+                openNow(p);
+        });
+    }
+    else
+    {
+        openNow(player);
     }
 }
 
 void HudBridge::ClosePlayerMenu(CCSPlayerController* player)
 {
     if (!player) return;
-    if (g_pSource2ModMenus)
+    const int slot = player->GetSlot();
+    if (auto it = m_activeMenus.find(slot); it != m_activeMenus.end())
+    {
+        m_retiredMenus.push_back(std::move(it->second.owned));
+        m_activeMenus.erase(it);
+    }
+
+    if (!g_pSource2ModMenus) return;
+    if (g_pSource2ModScheduler)
+    {
+        CHandle<CCSPlayerController> hPlayer = player->GetHandle();
+        g_pSource2ModScheduler->NextFrame([hPlayer]() {
+            if (CCSPlayerController* p = hPlayer.Get(); p && g_pSource2ModMenus)
+                g_pSource2ModMenus->CloseActiveMenu(p);
+        });
+    }
+    else
     {
         g_pSource2ModMenus->CloseActiveMenu(player);
     }
