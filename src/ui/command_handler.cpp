@@ -45,7 +45,7 @@ std::string TrimStr(std::string s)
 
 float SafeCurTime()
 {
-    CGlobalVars* gv = GetGlobalVars();
+    CGlobalVars* gv = g_pSource2ModAPI ? g_pSource2ModAPI->GetGlobalVars() : nullptr;
     return gv ? gv->curtime : 0.0f;
 }
 
@@ -532,7 +532,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
         if (!HasAdminAccess(player)) { Reply(ctx, "Requires zones.admin."); return; }
         const std::string target = args.Arg(2);
         const bool revoke = (args.ArgC() >= 4 && ToLowerStr(args.Arg(3)) == "off");
-        CGlobalVars* gv = GetGlobalVars();
+        CGlobalVars* gv = g_pSource2ModAPI ? g_pSource2ModAPI->GetGlobalVars() : nullptr;
         const int maxClients = gv ? gv->maxClients : 64;
         int matched = 0;
         for (int s = 0; s < maxClients; ++s)

@@ -309,7 +309,7 @@ void HudBridge::SendChat(int slot, const std::string& msg) const
 void HudBridge::BroadcastChat(const std::string& msg) const
 {
     if (!g_pSource2ModClients || msg.empty()) return;
-    CGlobalVars* gv = GetGlobalVars();
+    CGlobalVars* gv = g_pSource2ModAPI ? g_pSource2ModAPI->GetGlobalVars() : nullptr;
     const int maxClients = gv ? gv->maxClients : 64;
     for (int slot = 0; slot < maxClients; ++slot)
         SendChat(slot, msg);
@@ -332,7 +332,7 @@ void HudBridge::ShowToast(int slot, NotifyStyle style, const std::string& title,
 
 void HudBridge::BroadcastToast(NotifyStyle style, const std::string& title, const std::string& text, float sec) const
 {
-    CGlobalVars* gv = GetGlobalVars();
+    CGlobalVars* gv = g_pSource2ModAPI ? g_pSource2ModAPI->GetGlobalVars() : nullptr;
     const int maxClients = gv ? gv->maxClients : 64;
     for (int slot = 0; slot < maxClients; ++slot)
     {
@@ -403,7 +403,7 @@ void HudBridge::ShowTimer(int slot, const std::string& tag, const std::string& t
 #if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
     if (HasCustomhud())
     {
-        CGlobalVars* gv = GetGlobalVars();
+        CGlobalVars* gv = g_pSource2ModAPI ? g_pSource2ModAPI->GetGlobalVars() : nullptr;
         const double now = gv ? static_cast<double>(gv->curtime) : 0.0;
         auto& lastAt = m_lastTimerPrintAt[slot];
         if (now <= 0.0 || (now - lastAt) >= 0.1 || now < lastAt)
@@ -416,7 +416,7 @@ void HudBridge::ShowTimer(int slot, const std::string& tag, const std::string& t
 #endif
     if (g_pSource2ModClients)
     {
-        CGlobalVars* gv = GetGlobalVars();
+        CGlobalVars* gv = g_pSource2ModAPI ? g_pSource2ModAPI->GetGlobalVars() : nullptr;
         const double now = gv ? static_cast<double>(gv->curtime) : 0.0;
         auto& lastAt = m_lastTimerPrintAt[slot];
         if (now <= 0.0 || (now - lastAt) >= 0.2 || now < lastAt)

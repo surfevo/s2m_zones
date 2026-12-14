@@ -41,7 +41,7 @@ constexpr int kTrueStealthTransmitChannel = 1;
 
 float SafeCurTime()
 {
-    CGlobalVars* gv = GetGlobalVars();
+    CGlobalVars* gv = g_pSource2ModAPI ? g_pSource2ModAPI->GetGlobalVars() : nullptr;
     return gv ? gv->curtime : 0.0f;
 }
 

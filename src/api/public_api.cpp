@@ -28,7 +28,7 @@ void CopyStrSafe(char* dst, size_t cap, const std::string& src)
 
 float SafeCurTime()
 {
-    CGlobalVars* gv = GetGlobalVars();
+    CGlobalVars* gv = g_pSource2ModAPI ? g_pSource2ModAPI->GetGlobalVars() : nullptr;
     return gv ? gv->curtime : 0.0f;
 }
 
