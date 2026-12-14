@@ -163,6 +163,12 @@ void ZoneLinkRuntime::SetEnabledOverride(const std::string& zoneId, bool enabled
     ov.enabledExpiresAt.reset();
 }
 
+void ZoneLinkRuntime::SetColorOverride(const std::string& zoneId, std::string colorHex)
+{
+    auto& ov = m_overrides[zoneId];
+    ov.colorOverride = std::move(colorHex);
+}
+
 void ZoneLinkRuntime::ClearZoneOverride(const std::string& zoneId)
 {
     m_overrides.erase(zoneId);

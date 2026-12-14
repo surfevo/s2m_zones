@@ -217,6 +217,13 @@ bool ConditionEngine::IsZoneActive(
     if (!effectiveEnabled) return false;
     if (!IsLayerEnabled(zone.mapLayer, activeLayers)) return false;
     if (!IsWithinScheduleWindow(zone.activeFromUtc, zone.activeUntilUtc, utcEpochSec)) return false;
+    if (zone.scheduleIntervalSeconds > 0.5f && zone.scheduleActiveDurationSeconds > 0.0f &&
+        zone.scheduleActiveDurationSeconds < zone.scheduleIntervalSeconds)
+    {
+        const float cyclePos = std::fmod(std::max(0.0f, ctx.roundElapsedSeconds), zone.scheduleIntervalSeconds);
+        if (cyclePos >= zone.scheduleActiveDurationSeconds)
+            return false;
+    }
     if (zone.activeWhenCondition.has_value() && !zone.activeWhenCondition->rules.empty() &&
         !Evaluate(*zone.activeWhenCondition, ctx))
         return false;
@@ -231,8 +238,10 @@ bool ConditionEngine::IsZoneBlockEntryActive(
     const ZoneEvalContext& ctx,
     bool effectiveBlockEntry)
 {
-    if (!effectiveBlockEntry) return false;
-    if (zone.blockBelowPlayers > 0 && ctx.totalServerPlayers >= zone.blockBelowPlayers)
+    const bool antiRushBlocking = (zone.antiRushSeconds > 0.0f && !ctx.isWarmup &&
+                                   ctx.roundElapsedSeconds < zone.antiRushSeconds);
+    if (!effectiveBlockEntry && !antiRushBlocking) return false;
+    if (!antiRushBlocking && zone.blockBelowPlayers > 0 && ctx.totalServerPlayers >= zone.blockBelowPlayers)
         return false;
     if (zone.disableBlockWhenCondition.has_value() && !zone.disableBlockWhenCondition->rules.empty() &&
         Evaluate(*zone.disableBlockWhenCondition, ctx))

@@ -6,6 +6,7 @@
   "beam_lod_distance": 2600.0,
   "max_beam_budget": 512,
   "chat_enter_exit_messages": true,
+  "use_custom_hud": true,
   "floor_snap_default": true,
   "require_permission": true,
   "permissions": [

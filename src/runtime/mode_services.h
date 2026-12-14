@@ -57,6 +57,8 @@ public:
 
     void HandleRaceTrigger(CCSPlayerController* player, const ZoneDefinition& zone, float now);
 
+    void SetMarkExemptTeleport(std::function<void(int slot)> fn) { m_markExemptTeleport = std::move(fn); }
+
     bool JoinDuelQueue(CCSPlayerController* player, float now);
     void ProcessDuelQueue(float now);
 
@@ -91,6 +93,7 @@ private:
     ZoneLinkRuntime* m_linkRuntime = nullptr;
     RuntimeNotifier* m_notifier = nullptr;
     ZoneApiCallbacks* m_apiCallbacks = nullptr;
+    std::function<void(int slot)> m_markExemptTeleport;
 
     RaceTimerEngine m_raceEngine;
     std::unordered_map<std::string, CaptureState> m_captureStates;

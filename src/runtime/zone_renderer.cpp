@@ -93,7 +93,8 @@ void ZoneRenderer::Sync(
         const float width = isHighlighted ? m_beamWidth * 2.0f : m_beamWidth;
 
         ZoneGeometry::BuildRenderSegments(*zone, zone->borderStyle, m_segScratch);
-        SyncPool(pool, m_segScratch, col, width);
+        // Admin-only hidden zones start non-transmitted so regular players never see a 1-frame flash
+        SyncPool(pool, m_segScratch, col, width, visiblePublicly, true);
     }
 
     for (auto it = m_zonePools.begin(); it != m_zonePools.end();)
@@ -123,7 +124,7 @@ void ZoneRenderer::DrawPreview(int slot, const std::vector<BeamSegment>& segment
     }
 
     BeamPool& pool = m_previews[slot];
-    SyncPool(pool, segments, color, m_beamWidth * widthScale, false);
+    SyncPool(pool, segments, color, m_beamWidth * widthScale, false, false);
     if (!g_pSource2ModTransmit) return;
 
     for (auto& h : pool.beams)
@@ -153,12 +154,30 @@ void ZoneRenderer::OnPlayerDisconnected(int slot)
 
 void ZoneRenderer::Forget(float now, float delaySeconds)
 {
+    if (g_pSource2ModTransmit)
+    {
+        auto unhookPool = [](BeamPool& pool) {
+            for (auto& h : pool.beams)
+            {
+                if (CBeam* b = h.Get())
+                    g_pSource2ModTransmit->UnhookEntity(b);
+            }
+        };
+        for (auto& [id, pool] : m_zonePools) unhookPool(pool);
+        for (auto& [slot, pool] : m_previews) unhookPool(pool);
+        unhookPool(m_beaconPool);
+        unhookPool(m_ghostTrailPool);
+    }
     m_zonePools.clear();
     m_previews.clear();
     m_beaconPool.beams.clear();
     m_beaconPool.snapshots.clear();
+    m_beaconPool.visibleSlotMask = 0;
+    m_beaconPool.visibilityDirty = true;
     m_ghostTrailPool.beams.clear();
     m_ghostTrailPool.snapshots.clear();
+    m_ghostTrailPool.visibleSlotMask = 0;
+    m_ghostTrailPool.visibilityDirty = true;
     m_readyTime = now + delaySeconds;
 }
 
@@ -233,7 +252,30 @@ void ZoneRenderer::SyncBeacons(const std::vector<CCSPlayerController*>& humanPla
         ++it;
     }
 
-    SyncPool(m_beaconPool, m_segScratch, beamCol, 2.5f);
+    SyncPool(m_beaconPool, m_segScratch, beamCol, 2.5f, true, true);
+    if (g_pSource2ModTransmit && !m_beaconPool.beams.empty())
+    {
+        // If all active beacons target specific slots (keyId >= 0), restrict visibility to those slots
+        bool anyGlobal = false;
+        for (const auto& [keyId, _] : m_activeBeacons)
+        {
+            if (keyId < 0) { anyGlobal = true; break; }
+        }
+        if (!anyGlobal)
+        {
+            for (auto& h : m_beaconPool.beams)
+            {
+                CBeam* b = h.Get();
+                if (!b) continue;
+                g_pSource2ModTransmit->SetVisibleToAll(b, false, 0);
+                for (const auto& [keyId, _] : m_activeBeacons)
+                {
+                    if (keyId >= 0 && keyId < 64)
+                        g_pSource2ModTransmit->SetVisible(b, CPlayerSlot(keyId), true, 0);
+                }
+            }
+        }
+    }
 }
 
 void ZoneRenderer::ApplyTransmit(
@@ -244,33 +286,35 @@ void ZoneRenderer::ApplyTransmit(
 {
     if (!g_pSource2ModTransmit) return;
 
-    for (CCSPlayerController* player : humanPlayers)
+    for (const ZoneDefinition* zone : zones)
     {
-        if (!player) continue;
-        const int slot = player->GetSlot();
-        const CPlayerSlot cSlot(slot);
-        const bool isAdmin = adminViewers.count(slot) > 0;
-        CCSPlayerPawn* pawn = player->GetPlayerPawn();
-        const bool hasPos = pawn && pawn->IsAlive();
-        const Vector pPos = hasPos ? pawn->GetAbsOrigin() : Vector(0, 0, 0);
+        if (!zone) continue;
+        auto pit = m_zonePools.find(zone->id);
+        if (pit == m_zonePools.end() || pit->second.beams.empty()) continue;
 
-        for (const ZoneDefinition* zone : zones)
+        BeamPool& pool = pit->second;
+        const bool effEnabled = linkRuntime.GetEffectiveEnabled(*zone);
+        const Vec3 zc = ZoneGeometry::GetCenter(*zone);
+        uint64_t nextMask = 0;
+
+        for (CCSPlayerController* player : humanPlayers)
         {
-            if (!zone) continue;
-            auto pit = m_zonePools.find(zone->id);
-            if (pit == m_zonePools.end() || pit->second.beams.empty()) continue;
+            if (!player) continue;
+            const int slot = player->GetSlot();
+            if (slot < 0 || slot >= 64) continue;
 
-            bool visible = isAdmin;
-            const bool effEnabled = linkRuntime.GetEffectiveEnabled(*zone);
+            bool visible = adminViewers.count(slot) > 0;
             if (!visible && effEnabled && zone->showBorder)
             {
+                CCSPlayerPawn* pawn = player->GetPlayerPawn();
+                const bool hasPos = pawn && pawn->IsAlive();
                 if (!hasPos)
                 {
                     visible = (zone->proximityVisibleDistance <= 1.0f);
                 }
                 else
                 {
-                    const Vec3 zc = ZoneGeometry::GetCenter(*zone);
+                    const Vector pPos = pawn->GetAbsOrigin();
                     const float dx = pPos.x - zc.x, dy = pPos.y - zc.y, dz = pPos.z - zc.z;
                     const float dSq = dx * dx + dy * dy + dz * dz;
                     if (zone->proximityVisibleDistance > 1.0f)
@@ -282,16 +326,37 @@ void ZoneRenderer::ApplyTransmit(
                 }
             }
 
-            for (const auto& h : pit->second.beams)
+            if (visible)
+                nextMask |= (1ULL << static_cast<uint32_t>(slot));
+        }
+
+        const uint64_t changed = pool.visibilityDirty ? ~0ULL : (nextMask ^ pool.visibleSlotMask);
+        if (changed == 0)
+            continue;
+
+        for (CCSPlayerController* player : humanPlayers)
+        {
+            if (!player) continue;
+            const int slot = player->GetSlot();
+            if (slot < 0 || slot >= 64) continue;
+            const uint64_t bit = (1ULL << static_cast<uint32_t>(slot));
+            if ((changed & bit) == 0) continue;
+
+            const bool visible = (nextMask & bit) != 0;
+            const CPlayerSlot cSlot(slot);
+            for (const auto& h : pool.beams)
             {
                 if (CBeam* b = h.Get())
                     g_pSource2ModTransmit->SetVisible(b, cSlot, visible, 0);
             }
         }
+
+        pool.visibleSlotMask = nextMask;
+        pool.visibilityDirty = false;
     }
 }
 
-void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segments, ColorRGBA color, float width, bool defaultVisible)
+void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segments, ColorRGBA color, float width, bool defaultVisible, bool enforceBudget)
 {
     while (pool.beams.size() > segments.size())
     {
@@ -303,6 +368,8 @@ void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segm
         pool.beams.pop_back();
         if (!pool.snapshots.empty()) pool.snapshots.pop_back();
     }
+
+    int currentTotal = enforceBudget ? TotalManagedBeams() : 0;
 
     for (size_t i = 0; i < segments.size(); ++i)
     {
@@ -335,9 +402,13 @@ void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segm
                 continue;
             }
 
+            if (enforceBudget && m_maxBeamBudget > 0 && currentTotal >= m_maxBeamBudget)
+                break;
+
             if (CBeam* rep = CreateBeam(start, end, color, width, defaultVisible))
             {
                 pool.beams[i] = rep->GetHandle();
+                pool.visibilityDirty = true;
                 const BeamSnapshot snap{start, end, color, width};
                 if (i < pool.snapshots.size()) pool.snapshots[i] = snap;
                 else pool.snapshots.push_back(snap);
@@ -345,10 +416,15 @@ void ZoneRenderer::SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segm
         }
         else
         {
+            if (enforceBudget && m_maxBeamBudget > 0 && currentTotal >= m_maxBeamBudget)
+                break;
+
             if (CBeam* created = CreateBeam(start, end, color, width, defaultVisible))
             {
                 pool.beams.push_back(created->GetHandle());
                 pool.snapshots.push_back({start, end, color, width});
+                pool.visibilityDirty = true;
+                ++currentTotal;
             }
         }
     }

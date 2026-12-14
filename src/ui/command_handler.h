@@ -25,15 +25,19 @@ class ZoneMenus;
 class CommandHandler
 {
 public:
+    using TelemetryProvider = std::function<std::string()>;
+
     void Initialize(
         ZoneStore* store,
         ZoneEngine* engine,
         DrawingStudio* studio,
         HudBridge* hud,
-        ZoneMenus* menus);
+        ZoneMenus* menus,
+        TelemetryProvider telemetryFn = nullptr);
 
     void Load();
     void Unload();
+    void OnLevelShutdown();
     void OnPlayerDisconnected(int slot);
 
     void BeginTextPrompt(
@@ -60,6 +64,7 @@ private:
     DrawingStudio* m_studio = nullptr;
     HudBridge* m_hud = nullptr;
     ZoneMenus* m_menus = nullptr;
+    TelemetryProvider m_telemetryFn;
 
     std::vector<Source2ModCommandId> m_cmdIds;
     Source2ModHookId m_hPlayerChat = 0;

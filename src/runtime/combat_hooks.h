@@ -4,6 +4,8 @@
 #include "core/zone_models.h"
 #include "storage/zone_store.h"
 
+#include <ehandle.h>
+#include <entityhandle.h>
 #include <source2mod/ISource2ModEntities.h>
 #include <source2mod/ISource2ModEvents.h>
 #include <source2mod/ISource2ModHooks.h>
@@ -13,6 +15,7 @@
 #include <unordered_set>
 #include <vector>
 
+class CBaseEntity;
 class CCSPlayerController;
 class CEntityInstance;
 class IGameEvent;
@@ -45,12 +48,15 @@ public:
 
     // IEntityListener
     void OnEntitySpawned(CEntityInstance* pEntity) override;
+    void SweepTrackedProjectiles(const std::function<bool(CBaseEntity*)>& shouldRemoveFn);
+    void ClearTrackedProjectiles() { m_trackedProjectiles.clear(); }
 
     static const char* WeaponClassnameFromDefIndex(uint16_t defIndex);
     static bool IsGrenadeClassname(const char* name);
 
 private:
     HookReturn<int64_t> OnTakeDamagePre(TakeDamageContext& ctx, bool post);
+    HookReturn<int64_t> OnTakeDamagePost(TakeDamageContext& ctx, bool post);
     HookReturn<AcquireResult> OnCanAcquirePre(CanAcquireContext& ctx, bool post);
     HookReturn<bool> OnCanUsePre(CanUseContext& ctx, bool post);
     HookReturn<void> OnDropWeaponPre(DropWeaponContext& ctx, bool post);
@@ -65,7 +71,11 @@ private:
 
     Dependencies m_deps;
     bool m_entityListenerAdded = false;
+    bool m_inReflectDamage = false;
+    uint64_t m_roundGeneration = 0;
+    std::vector<CHandle<CBaseEntity>> m_trackedProjectiles;
     Source2ModHookId m_hTakeDamage = 0;
+    Source2ModHookId m_hTakeDamagePost = 0;
     Source2ModHookId m_hCanAcquire = 0;
     Source2ModHookId m_hCanUse = 0;
     Source2ModHookId m_hDropWeapon = 0;

@@ -124,7 +124,12 @@ enum class ZoneFlag : uint32_t
     RaceCheckpoint = 1u << 19,
     CapturePoint = 1u << 20,
     Loadout = 1u << 21,
-    OneWay = 1u << 22
+    OneWay = 1u << 22,
+    KnifeOnly = 1u << 23,
+    NoPlant = 1u << 24,
+    ReflectDamage = 1u << 25,
+    FallReset = 1u << 26,
+    AntiRush = 1u << 27
 };
 
 struct ConditionRule
@@ -184,6 +189,7 @@ struct ZoneDefinition
     bool messages = true;
     std::string screenFadeColorHex;
     uint8_t screenFadeAlpha = 45;
+    float screenShakeAmplitude = 0.0f;
     std::string ambientSoundEvent;
 
     // Team, Permissions & Conditions
@@ -205,6 +211,7 @@ struct ZoneDefinition
     bool knifeBypassProtection = false;
     std::vector<std::string> weaponDamageExceptions;
     float lifeStealPercent = 0.0f;
+    float reflectDamagePercent = 0.0f;
 
     // Healing, Armor & Hazard
     bool heal = false;
@@ -241,6 +248,8 @@ struct ZoneDefinition
     bool noGrenades = false;
     bool noShoot = false;
     bool noDrop = false;
+    bool knifeOnly = false;
+    bool noPlant = false;
     bool stripWeaponsOnEnter = false;
     std::vector<std::string> weaponWhitelist;
     std::vector<std::string> weaponBlacklist;
@@ -252,12 +261,20 @@ struct ZoneDefinition
     // Entry Block / One-Way / Capacity / Queue / Anti-Camp
     bool blockEntry = false;
     int blockBelowPlayers = 0;
+    float antiRushSeconds = 0.0f;
     OneWayMode oneWayMode = OneWayMode::None;
     int maxPlayers = 0;
     bool queueEnabled = false;
     std::string queueDestinationZoneId;
     float antiCampSeconds = 0.0f;
     AntiCampAction antiCampAction = AntiCampAction::Warn;
+
+    // Per-Player Filters & Trigger Cooldown / Limit
+    float triggerCooldownSeconds = 0.0f;
+    int maxTriggersPerRound = 0;
+    std::string requireWeaponClass;
+    int requireHealthBelow = 0;
+    bool fallReset = false;
 
     // Capture (KOTH) & Economy Yield
     bool captureEnabled = false;
@@ -386,6 +403,7 @@ struct PluginConfig
     float beamLodDistance = 2600.0f;
     int maxBeamBudget = 512;
     bool chatEnterExitMessages = true;
+    bool useCustomHud = true;
     bool floorSnapDefault = true;
     bool requirePermission = true;
     std::vector<std::string> permissions{"zones.admin", "zones.builder"};

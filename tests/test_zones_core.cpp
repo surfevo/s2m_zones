@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <vector>
 
@@ -221,10 +222,10 @@ void TestPriorityExclusionAndLoadoutResolution()
     auto eff2 = ZoneRuleResolver::Evaluate({&low, &hole, &high});
     CHECK(!eff2.isExcluded);
     CHECK(eff2.hasActiveZone);
-    CHECK(eff2.primaryZone == &high);
+    CHECK(eff2.primaryZoneId == "high");
     CHECK(!eff2.godMode);
     CHECK(eff2.noFallDamage);
-    CHECK(eff2.loadoutZone == &high);
+    CHECK(eff2.loadoutZoneId == "high");
 }
 
 void TestOneWayEvaluatorTransitions()
@@ -329,6 +330,39 @@ void TestRaceEngineAndValidator()
     CHECK(okRes.isNewMapRecord);
     CHECK(okRes.isNewPersonalBest);
     CHECK_NEAR(okRes.elapsedSeconds, 15.0, 0.01);
+
+    // Strict sequential CP check: skipping CP #1 -> CP #2 must be rejected
+    RaceTimerEngine raceSkip;
+    raceSkip.StartRun(2, "surf_utopia", 10.0f);
+    CHECK(!raceSkip.TryReachCheckpoint(2, "surf_utopia", 2, reached));
+    CHECK(raceSkip.TryReachCheckpoint(2, "surf_utopia", 1, reached));
+    CHECK(raceSkip.TryReachCheckpoint(2, "surf_utopia", 2, reached));
+
+    // Polygon NudgeFace X/Y & Z persistence + Box GetPushOutTarget PlayerHalfWidth
+    ZoneDefinition polyNudge;
+    polyNudge.id = "pn";
+    polyNudge.shape = ZoneShape::Polygon;
+    polyNudge.height = 100.0f;
+    polyNudge.polygonPoints = {{0, 0, 0}, {100, 0, 0}, {50, 100, 0}};
+    ZoneGeometry::SyncEnvelope(polyNudge);
+    ZoneGeometry::NudgeFace(polyNudge, {1, 0, 0}, 50.0f);
+    CHECK_NEAR(polyNudge.maxs.x, 150.0f, 0.05f);
+    ZoneGeometry::NudgeFace(polyNudge, {0, 0, 1}, 20.0f);
+    CHECK_NEAR(polyNudge.height, 120.0f, 0.05f);
+
+    auto boxPush = MakeBoxZone("bp", {0, 0, 0}, {100, 100, 100});
+    const Vec3 pushed = ZoneGeometry::GetPushOutTarget(boxPush, {5, 50, 10}, 24.0f);
+    CHECK_NEAR(pushed.x, -(24.0f + ZoneGeometry::PlayerHalfWidth), 0.05f);
+
+    // Duty-cycle schedule evaluation
+    ZoneDefinition schedZone = MakeBoxZone("sc", {0, 0, 0}, {100, 100, 100});
+    schedZone.scheduleIntervalSeconds = 30.0f;
+    schedZone.scheduleActiveDurationSeconds = 10.0f;
+    ZoneEvalContext scCtx;
+    scCtx.roundElapsedSeconds = 5.0f;
+    CHECK(ConditionEngine::IsZoneActive(schedZone, scCtx, {}, 0, true));
+    scCtx.roundElapsedSeconds = 15.0f;
+    CHECK(!ConditionEngine::IsZoneActive(schedZone, scCtx, {}, 0, true));
 
     // Validator
     ZoneMapDocument doc;
@@ -443,6 +477,92 @@ void TestZoneStoreLifecycle()
     fs::remove_all(tmpDir, ec);
 }
 
+void TestFaz2FeaturesAndSafety()
+{
+    // 1. MiniJson recursion depth guard (>64 nested arrays rejected)
+    std::string deepJson(80, '[');
+    deepJson.append(80, ']');
+    JsonValue deepVal;
+    std::string err;
+    CHECK(!MiniJson::Parse(deepJson, deepVal, &err));
+
+    // 2. Faz 2 fields JSON round-trip
+    ZoneDefinition z = MakeBoxZone("fz2", {0, 0, 0}, {128, 128, 128}, 5);
+    z.antiRushSeconds = 15.0f;
+    z.knifeOnly = true;
+    z.noPlant = true;
+    z.reflectDamagePercent = 50.0f;
+    z.fallReset = true;
+    z.screenShakeAmplitude = 4.5f;
+    z.triggerCooldownSeconds = 10.0f;
+    z.maxTriggersPerRound = 2;
+    z.requireWeaponClass = "weapon_awp";
+    z.requireHealthBelow = 50;
+
+    const std::string raw = MiniJson::Serialize(JsonCodec::SerializeZone(z), false);
+    JsonValue parsed;
+    CHECK(MiniJson::Parse(raw, parsed, &err));
+    const ZoneDefinition back = JsonCodec::DeserializeZone(parsed);
+    CHECK_NEAR(back.antiRushSeconds, 15.0f, 0.01f);
+    CHECK(back.knifeOnly);
+    CHECK(back.noPlant);
+    CHECK_NEAR(back.reflectDamagePercent, 50.0f, 0.01f);
+    CHECK(back.fallReset);
+    CHECK_NEAR(back.screenShakeAmplitude, 4.5f, 0.01f);
+    CHECK_NEAR(back.triggerCooldownSeconds, 10.0f, 0.01f);
+    CHECK(back.maxTriggersPerRound == 2);
+    CHECK(back.requireWeaponClass == "weapon_awp");
+    CHECK(back.requireHealthBelow == 50);
+
+    // 3. RuleResolver resolves all new Faz 2 gameplay flags
+    const EffectiveZoneRules eff = ZoneRuleResolver::Evaluate({&back});
+    CHECK(eff.knifeOnly);
+    CHECK(eff.noPlant);
+    CHECK_NEAR(eff.reflectDamagePercent, 50.0f, 0.01f);
+    CHECK(eff.fallReset);
+
+    // 4. Anti-rush barrier blocks during countdown and opens after antiRushSeconds (or during warmup)
+    ZoneEvalContext ctx;
+    ctx.roundElapsedSeconds = 6.0f;
+    ctx.isWarmup = false;
+    CHECK(ConditionEngine::IsZoneBlockEntryActive(back, ctx, false));
+    ctx.roundElapsedSeconds = 16.0f;
+    CHECK(!ConditionEngine::IsZoneBlockEntryActive(back, ctx, false));
+    ctx.roundElapsedSeconds = 2.0f;
+    ctx.isWarmup = true;
+    CHECK(!ConditionEngine::IsZoneBlockEntryActive(back, ctx, false));
+
+    // 5. Corrupt JSON preservation & empty map save guard
+    namespace fs = std::filesystem;
+    const fs::path tmpDir = fs::temp_directory_path() / "s2m_zones_test_corrupt";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+
+    ZoneStore store;
+    CHECK(store.Initialize(tmpDir.string()));
+    CHECK(!store.Save(false)); // empty map name must be rejected
+
+    const fs::path mapFile = tmpDir / "maps" / "de_corrupt.json";
+    fs::create_directories(mapFile.parent_path(), ec);
+    {
+        FILE* fp = std::fopen(mapFile.string().c_str(), "wb");
+        CHECK(fp != nullptr);
+        const char* broken = "{ \"zones\": [ BROKEN JSON ";
+        std::fwrite(broken, 1, std::strlen(broken), fp);
+        std::fclose(fp);
+    }
+    CHECK(!store.LoadMap("de_corrupt", "default"));
+    CHECK(store.WasLastLoadCorrupted());
+    bool foundCorruptCopy = false;
+    for (const auto& entry : fs::directory_iterator(tmpDir / "backups", ec))
+    {
+        if (entry.path().filename().string().find("_corrupt_") != std::string::npos)
+            foundCorruptCopy = true;
+    }
+    CHECK(foundCorruptCopy);
+    fs::remove_all(tmpDir, ec);
+}
+
 } // namespace
 
 int main()
@@ -473,6 +593,7 @@ int main()
     run("RaceEngineAndValidator", TestRaceEngineAndValidator);
     run("JsonUtf8PartialAndRoundTrip", TestJsonUtf8PartialAndRoundTrip);
     run("ZoneStoreLifecycle", TestZoneStoreLifecycle);
+    run("Faz2FeaturesAndSafety", TestFaz2FeaturesAndSafety);
 
     std::printf("\nSummary: %d passed, %d failed\n", g_passed, g_failed);
     if (g_failed == 0)

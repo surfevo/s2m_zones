@@ -1,0 +1,12 @@
+{
+  "id": "antirush_barrier",
+  "display_name": "Anti-Rush Geri Sayim Duvari (15sn)",
+  "description": "Round basinda ilk 15 saniye girisi engeller, geri sayim gosterir ve sure dolunca otomatik acilir.",
+  "template": {
+    "color_hex": "#FF9500",
+    "show_border": true,
+    "border_style": "Pulse",
+    "anti_rush_seconds": 15.0,
+    "tags": ["antirush"]
+  }
+}

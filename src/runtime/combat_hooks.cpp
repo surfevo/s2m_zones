@@ -8,6 +8,7 @@
 #include <source2mod/ISource2ModPlugin.h>
 #include <source2mod/ISource2ModScheduler.h>
 #include <source2mod/sdk/game/shared/takedamageinfo.h>
+#include <source2mod/sdk/game/shared/takedamageresult.h>
 #include <source2mod/sdk/schema/classes/CBaseEntity.h>
 #include <source2mod/sdk/schema/classes/CBasePlayerWeapon.h>
 #include <source2mod/sdk/schema/classes/CBasePlayerWeaponVData.h>
@@ -73,9 +74,15 @@ bool IsIntentionalSuicideOrSlay(CCSPlayerController* victim, CCSPlayerController
         return false;
     }
 
-    return (EqualsICaseStr(infName, "cs_player_pawn") || EqualsICaseStr(infName, "player")) &&
-           (info->m_bitsDamageType() & DMG_GENERIC) != 0 &&
-           info->m_flDamage() >= 400.0f;
+    // DMG_GENERIC is 0 in Source 2, so `(bits & DMG_GENERIC) != 0` was always false!
+    // Intentional suicide/slay (CommitSuicide / kill / admin slay) has self-attacker,
+    // player/pawn inflictor (non-grenade/non-world), non-fall, and either DMG_GENERIC (0)
+    // or non-combat high damage (>= 400).
+    const int32_t bits = info->m_bitsDamageType();
+    const bool isPlayerInflictor = EqualsICaseStr(infName, "cs_player_pawn") || EqualsICaseStr(infName, "player");
+    const bool isNonCombatSuicideBits = (bits == DMG_GENERIC) ||
+                                        ((bits & (DMG_BULLET | DMG_SLASH | DMG_BURN | DMG_BLAST | DMG_FALL)) == 0);
+    return isPlayerInflictor && isNonCombatSuicideBits && info->m_flDamage() >= 400.0f;
 }
 
 CCSPlayerController* ResolvePlayerFromEntity(CBaseEntity* ent)
@@ -170,6 +177,9 @@ void CombatHooks::Load(Dependencies deps)
         m_hTakeDamage = g_pSource2ModHooks->Hook(
             HookPoint::TakeDamage, HookTarget::All(),
             [this](TakeDamageContext& ctx, bool post) { return OnTakeDamagePre(ctx, post); }, false);
+        m_hTakeDamagePost = g_pSource2ModHooks->Hook(
+            HookPoint::TakeDamage, HookTarget::All(),
+            [this](TakeDamageContext& ctx, bool post) { return OnTakeDamagePost(ctx, post); }, true);
         m_hCanAcquire = g_pSource2ModHooks->Hook(
             HookPoint::CanAcquire, HookTarget::All(),
             [this](CanAcquireContext& ctx, bool post) { return OnCanAcquirePre(ctx, post); }, false);
@@ -218,9 +228,13 @@ void CombatHooks::Load(Dependencies deps)
 
 void CombatHooks::Unload()
 {
+    ++m_roundGeneration;
+    m_trackedProjectiles.clear();
+
     if (g_pSource2ModHooks)
     {
         if (m_hTakeDamage) { g_pSource2ModHooks->Unhook(m_hTakeDamage); m_hTakeDamage = 0; }
+        if (m_hTakeDamagePost) { g_pSource2ModHooks->Unhook(m_hTakeDamagePost); m_hTakeDamagePost = 0; }
         if (m_hCanAcquire) { g_pSource2ModHooks->Unhook(m_hCanAcquire); m_hCanAcquire = 0; }
         if (m_hCanUse) { g_pSource2ModHooks->Unhook(m_hCanUse); m_hCanUse = 0; }
         if (m_hDropWeapon) { g_pSource2ModHooks->Unhook(m_hDropWeapon); m_hDropWeapon = 0; }
@@ -253,7 +267,7 @@ HookReturn<int64_t> CombatHooks::OnTakeDamagePre(TakeDamageContext& ctx, bool po
     if (post || !m_deps.store || !ctx.entity || !ctx.info)
         return Action::Ignore;
 
-    if (m_deps.store->GetAllLiveZones().empty())
+    if (!m_deps.store->HasAnyLiveZones())
         return Action::Ignore;
 
     CCSPlayerController* victim = ResolvePlayerFromEntity(ctx.entity);
@@ -274,15 +288,18 @@ HookReturn<int64_t> CombatHooks::OnTakeDamagePre(TakeDamageContext& ctx, bool po
     const EffectiveZoneRules victimEff = vPtr ? *vPtr : EffectiveZoneRules{};
     const EffectiveZoneRules attackerEff = aPtr ? *aPtr : EffectiveZoneRules{};
 
-    // Check weapon exception list on victim's primary zone
-    if (victimEff.primaryZone && !victimEff.primaryZone->weaponDamageExceptions.empty())
+    // Check weapon exception list on victim's primary zone (safe ID lookup, no dangling pointer)
+    const ZoneDefinition* victimPrimary = (!victimEff.primaryZoneId.empty() && m_deps.store)
+        ? m_deps.store->FindZone(victimEff.primaryZoneId, false)
+        : nullptr;
+    if (victimPrimary && !victimPrimary->weaponDamageExceptions.empty())
     {
         if (CBaseEntity* ability = info->m_hAbility().Get())
         {
             const char* abName = ability->GetClassname();
             if (abName)
             {
-                for (const auto& ex : victimEff.primaryZone->weaponDamageExceptions)
+                for (const auto& ex : victimPrimary->weaponDamageExceptions)
                 {
                     if (EqualsICaseStr(abName, ex))
                         return Action::Ignore;
@@ -305,15 +322,21 @@ HookReturn<int64_t> CombatHooks::OnTakeDamagePre(TakeDamageContext& ctx, bool po
 
     if (attacker && attacker->GetSlot() != victim->GetSlot())
     {
-        if (attackerEff.noDamageOut && attackerEff.primaryZone && m_deps.isSlotInZone &&
-            !m_deps.isSlotInZone(victim->GetSlot(), attackerEff.primaryZone->id))
+        if (attackerEff.noDamageOut && !(isKnife && attackerEff.knifeBypassProtection) && m_deps.isSlotInZone)
         {
-            return {Action::Supersede, 0};
+            for (const auto& zId : attackerEff.noDamageOutZoneIds)
+            {
+                if (!m_deps.isSlotInZone(victim->GetSlot(), zId))
+                    return {Action::Supersede, 0};
+            }
         }
-        if (victimEff.noDamageIn && victimEff.primaryZone && m_deps.isSlotInZone &&
-            !m_deps.isSlotInZone(attacker->GetSlot(), victimEff.primaryZone->id))
+        if (victimEff.noDamageIn && !(isKnife && victimEff.knifeBypassProtection) && m_deps.isSlotInZone)
         {
-            return {Action::Supersede, 0};
+            for (const auto& zId : victimEff.noDamageInZoneIds)
+            {
+                if (!m_deps.isSlotInZone(attacker->GetSlot(), zId))
+                    return {Action::Supersede, 0};
+            }
         }
     }
 
@@ -328,15 +351,53 @@ HookReturn<int64_t> CombatHooks::OnTakeDamagePre(TakeDamageContext& ctx, bool po
         info->m_flTotalledDamage() = scaled;
     }
 
-    if (attacker && attacker->GetSlot() != victim->GetSlot() &&
-        attackerEff.lifeStealPercent > 0.0f && info->m_flDamage() > 0.0f)
+    return Action::Ignore;
+}
+
+HookReturn<int64_t> CombatHooks::OnTakeDamagePost(TakeDamageContext& ctx, bool post)
+{
+    if (!post || !m_deps.store || !ctx.entity || !ctx.info || !ctx.damageResult)
+        return Action::Ignore;
+
+    if (!m_deps.store->HasAnyLiveZones() || ctx.damageResult->m_bWasDamageSuppressed())
+        return Action::Ignore;
+
+    const int healthLost = ctx.damageResult->m_nHealthLost();
+    if (healthLost <= 0)
+        return Action::Ignore;
+
+    CCSPlayerController* victim = ResolvePlayerFromEntity(ctx.entity);
+    CCSPlayerController* attacker = ResolvePlayerFromEntity(ctx.info->m_hAttacker().Get());
+    if (!victim || !attacker || attacker->GetSlot() == victim->GetSlot())
+        return Action::Ignore;
+
+    const EffectiveZoneRules* aPtr = m_deps.getEffectiveRules ? m_deps.getEffectiveRules(attacker->GetSlot()) : nullptr;
+    if (aPtr && aPtr->lifeStealPercent > 0.0f)
     {
-        const int healBack = static_cast<int>(std::lround(info->m_flDamage() * (attackerEff.lifeStealPercent / 100.0f)));
+        const int healBack = static_cast<int>(std::lround(static_cast<float>(healthLost) * (aPtr->lifeStealPercent / 100.0f)));
         if (healBack > 0 && attacker->GetHealth() > 0)
         {
             const int cap = std::max(attacker->GetMaxHealth(), 100);
             const int nextHp = std::min(cap, attacker->GetHealth() + healBack);
             attacker->SetHealth(nextHp);
+        }
+    }
+
+    // ReflectDamage: reflect a percentage of taken damage back to attacker (with recursion guard)
+    const EffectiveZoneRules* vPtr = m_deps.getEffectiveRules ? m_deps.getEffectiveRules(victim->GetSlot()) : nullptr;
+    if (!m_inReflectDamage && vPtr && vPtr->reflectDamagePercent > 0.0f)
+    {
+        const int refl = static_cast<int>(std::lround(static_cast<float>(healthLost) * (vPtr->reflectDamagePercent / 100.0f)));
+        if (refl > 0)
+        {
+            if (CCSPlayerPawn* attPawn = attacker->GetPlayerPawn(); attPawn && attPawn->IsAlive())
+            {
+                m_inReflectDamage = true;
+                const int nextHp = attPawn->m_iHealth() - refl;
+                if (nextHp <= 0) attPawn->CommitSuicide(false, true);
+                else attacker->SetHealth(nextHp);
+                m_inReflectDamage = false;
+            }
         }
     }
 
@@ -355,8 +416,12 @@ HookReturn<AcquireResult> CombatHooks::OnCanAcquirePre(CanAcquireContext& ctx, b
     const EffectiveZoneRules* eff = m_deps.getEffectiveRules(player->GetSlot());
     if (!eff) return Action::Ignore;
 
+    const ZoneDefinition* primaryZone = (!eff->primaryZoneId.empty() && m_deps.store)
+        ? m_deps.store->FindZone(eff->primaryZoneId, false)
+        : nullptr;
+
     if (!eff->noBuy && !eff->noGrenades &&
-        (!eff->primaryZone || (eff->primaryZone->weaponWhitelist.empty() && eff->primaryZone->weaponBlacklist.empty())))
+        (!primaryZone || (primaryZone->weaponWhitelist.empty() && primaryZone->weaponBlacklist.empty())))
     {
         return Action::Ignore;
     }
@@ -371,17 +436,17 @@ HookReturn<AcquireResult> CombatHooks::OnCanAcquirePre(CanAcquireContext& ctx, b
     if (eff->noGrenades && IsGrenadeClassname(weaponName))
         return {Action::Supersede, AcquireResult::NotAllowedByProhibition};
 
-    if (eff->primaryZone)
+    if (primaryZone)
     {
-        for (const auto& bl : eff->primaryZone->weaponBlacklist)
+        for (const auto& bl : primaryZone->weaponBlacklist)
         {
             if (EqualsICaseStr(bl, weaponName))
                 return {Action::Supersede, AcquireResult::NotAllowedByProhibition};
         }
-        if (!eff->primaryZone->weaponWhitelist.empty() && !ContainsICaseStr(weaponName, "knife"))
+        if (!primaryZone->weaponWhitelist.empty() && !ContainsICaseStr(weaponName, "knife"))
         {
             bool allowed = false;
-            for (const auto& wl : eff->primaryZone->weaponWhitelist)
+            for (const auto& wl : primaryZone->weaponWhitelist)
             {
                 if (EqualsICaseStr(wl, weaponName)) { allowed = true; break; }
             }
@@ -403,12 +468,20 @@ HookReturn<bool> CombatHooks::OnCanUsePre(CanUseContext& ctx, bool post)
     if (!player) return Action::Ignore;
 
     const EffectiveZoneRules* eff = m_deps.getEffectiveRules(player->GetSlot());
-    if (!eff || !eff->noShoot) return Action::Ignore;
+    if (!eff || (!eff->noShoot && !eff->knifeOnly && !eff->noPlant)) return Action::Ignore;
 
     const char* wName = ctx.weapon->GetWeaponClassname();
     if (!wName) wName = ctx.weapon->GetClassname();
-    if (wName && !ContainsICaseStr(wName, "knife"))
+    if (!wName) return Action::Ignore;
+
+    if (eff->noPlant && EqualsICaseStr(wName, "weapon_c4"))
         return {Action::Supersede, false};
+
+    if ((eff->noShoot || eff->knifeOnly) &&
+        !ContainsICaseStr(wName, "knife") && !ContainsICaseStr(wName, "bayonet"))
+    {
+        return {Action::Supersede, false};
+    }
 
     return Action::Ignore;
 }
@@ -489,26 +562,34 @@ Action CombatHooks::OnPlayerDeath(IGameEvent* event, bool post, bool&)
         }
     }
 
-    if (m_deps.getEffectiveRules && g_pSource2ModScheduler)
+    if (m_deps.getEffectiveRules && m_deps.store && g_pSource2ModScheduler)
     {
         const EffectiveZoneRules* eff = m_deps.getEffectiveRules(slot);
-        if (eff && eff->primaryZone && eff->primaryZone->autoRespawnOnDeath)
+        const ZoneDefinition* primaryZone = (eff && !eff->primaryZoneId.empty())
+            ? m_deps.store->FindZone(eff->primaryZoneId, false)
+            : nullptr;
+        if (primaryZone && primaryZone->autoRespawnOnDeath)
         {
-            const std::string targetZoneId = eff->primaryZone->respawnTargetZoneId;
-            const float delay = std::clamp(eff->primaryZone->autoRespawnDelaySeconds, 0.2f, 10.0f);
+            const std::string targetZoneId = primaryZone->respawnTargetZoneId;
+            const float delay = std::clamp(primaryZone->autoRespawnDelaySeconds, 0.2f, 10.0f);
+            const uint64_t expectedRound = m_roundGeneration;
             CHandle<CCSPlayerController> hCtrl = victim->GetHandle();
             ZoneStore* store = m_deps.store;
             auto markExempt = m_deps.markExemptTeleport;
 
-            g_pSource2ModScheduler->AddTimer(delay, [hCtrl, targetZoneId, store, markExempt]() {
+            g_pSource2ModScheduler->AddTimer(delay, [this, expectedRound, hCtrl, targetZoneId, store, markExempt]() {
+                if (m_roundGeneration != expectedRound) return;
                 CCSPlayerController* p = hCtrl.Get();
-                if (!p) return;
+                if (!p || !p->IsConnected()) return;
+                const int team = static_cast<int>(p->m_iTeamNum());
+                if (team != 2 && team != 3) return;
                 p->Respawn();
                 if (!targetZoneId.empty() && store)
                 {
-                    g_pSource2ModScheduler->NextFrame([hCtrl, targetZoneId, store, markExempt]() {
+                    g_pSource2ModScheduler->NextFrame([this, expectedRound, hCtrl, targetZoneId, store, markExempt]() {
+                        if (m_roundGeneration != expectedRound) return;
                         CCSPlayerController* rp = hCtrl.Get();
-                        if (!rp) return;
+                        if (!rp || !rp->IsConnected()) return;
                         CCSPlayerPawn* pawn = rp->GetPlayerPawn();
                         if (!pawn || !pawn->IsAlive()) return;
                         const ZoneDefinition* dest = store->FindZone(targetZoneId, false);
@@ -549,6 +630,8 @@ Action CombatHooks::OnPlayerSpawn(IGameEvent* event, bool post, bool&)
 Action CombatHooks::OnRoundStart(IGameEvent*, bool post, bool&)
 {
     if (!post) return Action::Ignore;
+    ++m_roundGeneration;
+    m_trackedProjectiles.clear();
     if (m_deps.onRoundStateUpdate)
         m_deps.onRoundStateUpdate(SafeCurTime(), false);
     if (m_deps.onRoundStart)
@@ -574,37 +657,35 @@ Action CombatHooks::OnBombCleared(IGameEvent*, bool post, bool&)
 
 void CombatHooks::OnEntitySpawned(CEntityInstance* pEntity)
 {
-    if (!pEntity || !m_deps.store || !g_pSource2ModScheduler) return;
+    if (!pEntity || !m_deps.store || !m_deps.store->HasAnyLiveZones()) return;
     const char* dn = pEntity->GetClassname();
     if (!dn || !ContainsICaseStr(dn, "projectile"))
         return;
 
-    const auto liveZones = m_deps.store->GetAllLiveZones();
-    bool anyBlocker = false;
-    for (const ZoneDefinition* z : liveZones)
-    {
-        if (z && z->enabled && z->projectileBlocker) { anyBlocker = true; break; }
-    }
-    if (!anyBlocker) return;
-
     CBaseEntity* base = reinterpret_cast<CBaseEntity*>(pEntity);
-    CHandle<CBaseEntity> handle = base->GetHandle();
-    ZoneStore* store = m_deps.store;
+    if (m_trackedProjectiles.size() < 128)
+        m_trackedProjectiles.push_back(base->GetHandle());
+}
 
-    g_pSource2ModScheduler->NextFrame([handle, store]() {
-        CBaseEntity* proj = handle.Get();
-        if (!proj) return;
-        const Vector org = proj->GetAbsOrigin();
-        const Vec3 pos{org.x, org.y, org.z};
-        for (const ZoneDefinition* z : store->GetAllLiveZones())
+void CombatHooks::SweepTrackedProjectiles(const std::function<bool(CBaseEntity*)>& shouldRemoveFn)
+{
+    if (m_trackedProjectiles.empty() || !shouldRemoveFn) return;
+    for (auto it = m_trackedProjectiles.begin(); it != m_trackedProjectiles.end();)
+    {
+        CBaseEntity* proj = it->Get();
+        if (!proj)
         {
-            if (z && z->enabled && z->projectileBlocker && ZoneGeometry::ContainsPoint(*z, pos))
-            {
-                proj->Remove();
-                return;
-            }
+            it = m_trackedProjectiles.erase(it);
+            continue;
         }
-    });
+        if (shouldRemoveFn(proj))
+        {
+            proj->Remove();
+            it = m_trackedProjectiles.erase(it);
+            continue;
+        }
+        ++it;
+    }
 }
 
 } // namespace s2m_zones

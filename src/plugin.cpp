@@ -52,9 +52,18 @@ bool S2MZonesPlugin::Load(ISource2ModAPI* api, char* error, size_t maxlen, bool 
         &m_hud,
         [this](int slot, const std::string& title, std::function<void(CCSPlayerController*, const std::string&)> cb) {
             m_commands.BeginTextPrompt(slot, title, std::move(cb));
+        },
+        [this](CCSPlayerController* p) {
+            return m_commands.HasAdminAccess(p);
         });
 
-    m_commands.Initialize(&m_store, &m_engine, &m_studio, &m_hud, &m_menus);
+    m_commands.Initialize(
+        &m_store,
+        &m_engine,
+        &m_studio,
+        &m_hud,
+        &m_menus,
+        [this]() { return m_publicApi.BuildTelemetryJson(); });
 
     m_engine.SetAdminViewerProvider([this]() { return m_menus.GetAdminViewerSlots(); });
     m_engine.SetHighlightedZonesProvider([this]() { return m_menus.GetHighlightedZones(); });
@@ -106,8 +115,24 @@ bool S2MZonesPlugin::Unload(char* error, size_t maxlen)
     m_engine.Unload();
     m_publicApi.Unload();
     m_hud.Unload();
-    m_store.Save(false);
+    if (!m_store.CurrentMap().empty())
+        m_store.Save(false);
     return true;
+}
+
+void S2MZonesPlugin::OnAllSource2ModPluginsLoaded()
+{
+    m_hud.OnAllPluginsLoaded();
+}
+
+void S2MZonesPlugin::OnPluginLoad(PluginId id, const char* pszName)
+{
+    m_hud.OnPluginLoad(id, pszName);
+}
+
+void S2MZonesPlugin::OnPluginUnload(PluginId id, const char*)
+{
+    m_hud.OnPluginUnload(id);
 }
 
 void S2MZonesPlugin::OnLevelInit(
@@ -126,13 +151,18 @@ void S2MZonesPlugin::OnLevelInit(
 
 void S2MZonesPlugin::OnLevelShutdown()
 {
+    m_commands.OnLevelShutdown();
+    m_menus.OnLevelShutdown();
     m_studio.CancelAll();
+    m_hud.OnLevelShutdown();
     m_engine.OnMapPreUnload();
 }
 
 void* S2MZonesPlugin::OnSource2ModQuery(const char* pszIface, int* pRet)
 {
-    if (pszIface && std::strcmp(pszIface, S2M_ZONES_API_INTERFACE) == 0)
+    if (pszIface &&
+        (std::strcmp(pszIface, S2M_ZONES_API_INTERFACE) == 0 ||
+         std::strcmp(pszIface, S2M_ZONES_API_V2_INTERFACE) == 0))
     {
         if (pRet) *pRet = SOURCE2MOD_IFACE_OK;
         return static_cast<s2m_zones::IZonesAPI*>(&m_publicApi);

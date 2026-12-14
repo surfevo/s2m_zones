@@ -465,11 +465,12 @@ Vec3 ZoneGeometry::GetPushOutTarget(const ZoneDefinition& zone, Vec3 pos, float 
     }
 
     const auto [mins, maxs] = GetBoundingBox(zone);
+    const float pad = margin + PlayerHalfWidth;
     const Vec3 boxDir = OutwardDirection(zone, pos);
-    if (boxDir.x < -0.5f) return {mins.x - margin, pos.y, pos.z};
-    if (boxDir.x > 0.5f) return {maxs.x + margin, pos.y, pos.z};
-    if (boxDir.y < -0.5f) return {pos.x, mins.y - margin, pos.z};
-    return {pos.x, maxs.y + margin, pos.z};
+    if (boxDir.x < -0.5f) return {mins.x - pad, pos.y, pos.z};
+    if (boxDir.x > 0.5f) return {maxs.x + pad, pos.y, pos.z};
+    if (boxDir.y < -0.5f) return {pos.x, mins.y - pad, pos.z};
+    return {pos.x, maxs.y + pad, pos.z};
 }
 
 void ZoneGeometry::Offset(ZoneDefinition& zone, float dx, float dy, float dz)
@@ -538,6 +539,40 @@ void ZoneGeometry::NudgeFace(ZoneDefinition& zone, Vec3 faceNormal, float amount
         else
         {
             zone.radius = std::max(MinSize, zone.radius + amount * 0.5f);
+        }
+        SyncEnvelope(zone);
+    }
+    else if (zone.shape == ZoneShape::Polygon && zone.polygonPoints.size() >= 3)
+    {
+        if (std::fabs(faceNormal.z) > 0.5f)
+        {
+            if (faceNormal.z > 0.0f)
+            {
+                zone.height = std::max(MinSize, zone.height + amount);
+            }
+            else
+            {
+                const float prevH = std::max(MinSize, zone.height);
+                const float nextH = std::max(MinSize, prevH + amount);
+                const float deltaZ = prevH - nextH;
+                for (auto& pt : zone.polygonPoints) pt.z += deltaZ;
+                zone.height = nextH;
+            }
+        }
+        else
+        {
+            const auto [oldMins, oldMaxs] = GetBoundingBox(zone);
+            const float oldSpanX = std::max(MinSize, oldMaxs.x - oldMins.x);
+            const float oldSpanY = std::max(MinSize, oldMaxs.y - oldMins.y);
+            const float newSpanX = std::max(MinSize, maxs.x - mins.x);
+            const float newSpanY = std::max(MinSize, maxs.y - mins.y);
+            for (auto& pt : zone.polygonPoints)
+            {
+                const float tx = (pt.x - oldMins.x) / oldSpanX;
+                const float ty = (pt.y - oldMins.y) / oldSpanY;
+                pt.x = mins.x + tx * newSpanX;
+                pt.y = mins.y + ty * newSpanY;
+            }
         }
         SyncEnvelope(zone);
     }

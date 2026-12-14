@@ -40,6 +40,7 @@ public:
 
     bool IsDrawing(int slot) const { return m_sessions.count(slot) > 0; }
     std::unordered_set<int> ActiveSlots() const;
+    int GetGrabEditorSlot(const std::string& zoneId) const;
 
     bool IsFloorSnapEnabled(int slot) const;
     bool ToggleFloorSnap(CCSPlayerController* player);
@@ -70,7 +71,7 @@ public:
         bool pivotAtPlayer,
         std::string* outNewId = nullptr);
 
-    void Cancel(int slot);
+    void Cancel(int slot, bool invokeCallback = true);
     void CancelAll();
     void OnPlayerDisconnected(int slot);
     void OnTick(float now);

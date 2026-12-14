@@ -10,8 +10,11 @@ namespace s2m_zones
 
 struct EffectiveZoneRules
 {
-    const ZoneDefinition* primaryZone = nullptr;
-    const ZoneDefinition* loadoutZone = nullptr;
+    std::string primaryZoneId;
+    std::string loadoutZoneId;
+    std::string hazardSlayZoneId;
+    std::vector<std::string> noDamageOutZoneIds;
+    std::vector<std::string> noDamageInZoneIds;
     bool hasActiveZone = false;
     bool isExcluded = false;
 
@@ -24,6 +27,7 @@ struct EffectiveZoneRules
     bool headshotOnly = false;
     bool knifeBypassProtection = false;
     float lifeStealPercent = 0.0f;
+    float reflectDamagePercent = 0.0f;
 
     bool heal = false;
     float healPerSecond = 0.0f;
@@ -45,8 +49,11 @@ struct EffectiveZoneRules
     bool noGrenades = false;
     bool noShoot = false;
     bool noDrop = false;
+    bool knifeOnly = false;
+    bool noPlant = false;
     bool infiniteAmmo = false;
     bool antiFlash = false;
+    bool fallReset = false;
 
     bool stealthEnabled = false;
     uint8_t stealthAlpha = 255;

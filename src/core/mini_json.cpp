@@ -1,15 +1,21 @@
 #include "mini_json.h"
 
 #include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 
 namespace s2m_zones
 {
 
 namespace
 {
+
+constexpr int kMaxJsonDepth = 64;
 
 class Parser
 {
@@ -28,7 +34,7 @@ public:
         }
 
         SkipWs();
-        if (!ParseValue(out))
+        if (!ParseValue(out, 0))
         {
             if (err) *err = m_error.empty() ? "Invalid JSON" : m_error;
             return false;
@@ -61,14 +67,15 @@ private:
         return false;
     }
 
-    bool ParseValue(JsonValue& out)
+    bool ParseValue(JsonValue& out, int depth)
     {
+        if (depth > kMaxJsonDepth) return Fail("Maximum JSON nesting depth exceeded");
         SkipWs();
         if (m_pos >= m_src.size()) return Fail("Unexpected end of JSON");
 
         const char c = m_src[m_pos];
-        if (c == '{') return ParseObject(out);
-        if (c == '[') return ParseArray(out);
+        if (c == '{') return ParseObject(out, depth + 1);
+        if (c == '[') return ParseArray(out, depth + 1);
         if (c == '"')
         {
             std::string s;
@@ -212,16 +219,25 @@ private:
             while (m_pos < m_src.size() && std::isdigit(static_cast<unsigned char>(m_src[m_pos]))) ++m_pos;
         }
 
-        const std::string numStr(m_src.substr(start, m_pos - start));
-        char* endPtr = nullptr;
-        const double d = std::strtod(numStr.c_str(), &endPtr);
-        if (endPtr != numStr.c_str() + numStr.size() || !std::isfinite(d))
+        const char* first = m_src.data() + start;
+        const char* last = m_src.data() + m_pos;
+        double d = 0.0;
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
+        const auto [ptr, ec] = std::from_chars(first, last, d);
+        if (ec != std::errc{} || ptr != last || !std::isfinite(d))
             return Fail("Failed to parse number");
+#else
+        std::istringstream iss(std::string(first, static_cast<size_t>(last - first)));
+        iss.imbue(std::locale::classic());
+        iss >> d;
+        if (!iss || !iss.eof() || !std::isfinite(d))
+            return Fail("Failed to parse number");
+#endif
         out = JsonValue(d);
         return true;
     }
 
-    bool ParseArray(JsonValue& out)
+    bool ParseArray(JsonValue& out, int depth)
     {
         ++m_pos; // '['
         JsonValue::Array arr;
@@ -236,7 +252,7 @@ private:
         while (true)
         {
             JsonValue elem;
-            if (!ParseValue(elem)) return false;
+            if (!ParseValue(elem, depth)) return false;
             arr.push_back(std::move(elem));
             SkipWs();
             if (m_pos >= m_src.size()) return Fail("Unterminated array");
@@ -248,7 +264,7 @@ private:
         return true;
     }
 
-    bool ParseObject(JsonValue& out)
+    bool ParseObject(JsonValue& out, int depth)
     {
         ++m_pos; // '{'
         JsonValue::Object obj;
@@ -269,7 +285,7 @@ private:
             if (m_pos >= m_src.size() || m_src[m_pos] != ':') return Fail("Expected ':'");
             ++m_pos;
             JsonValue val;
-            if (!ParseValue(val)) return false;
+            if (!ParseValue(val, depth)) return false;
             obj[std::move(key)] = std::move(val);
             SkipWs();
             if (m_pos >= m_src.size()) return Fail("Unterminated object");
@@ -345,14 +361,29 @@ void SerializeImpl(const JsonValue& v, std::string& out, bool pretty, int depth)
             if (std::modf(d, &intPart) == 0.0 && d >= -9007199254740991.0 && d <= 9007199254740991.0)
             {
                 char buf[32];
-                std::snprintf(buf, sizeof(buf), "%.0f", d);
-                out += buf;
+                const int64_t iv = static_cast<int64_t>(d);
+                const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), iv);
+                if (ec == std::errc{})
+                    out.append(buf, ptr);
+                else
+                    out += "0";
             }
             else
             {
+#if defined(__cpp_lib_to_chars) && __cpp_lib_to_chars >= 201611L
                 char buf[64];
-                std::snprintf(buf, sizeof(buf), "%.6g", d);
-                out += buf;
+                // Locale-independent formatting via std::to_chars (always uses '.')
+                const auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), d, std::chars_format::general, 9);
+                if (ec == std::errc{})
+                    out.append(buf, ptr);
+                else
+                    out += "0";
+#else
+                std::ostringstream oss;
+                oss.imbue(std::locale::classic());
+                oss << std::setprecision(9) << d;
+                out += oss.str();
+#endif
             }
             break;
         }

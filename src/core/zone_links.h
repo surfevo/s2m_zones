@@ -38,6 +38,7 @@ public:
     std::string GetEffectiveColor(const ZoneDefinition& z) const;
 
     void SetEnabledOverride(const std::string& zoneId, bool enabled);
+    void SetColorOverride(const std::string& zoneId, std::string colorHex);
     void ClearZoneOverride(const std::string& zoneId);
     void ResetAll();
 

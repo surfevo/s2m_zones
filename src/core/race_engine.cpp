@@ -35,7 +35,8 @@ bool RaceTimerEngine::TryReachCheckpoint(int slot, const std::string& courseId, 
     if (it == m_activeRuns.end()) return false;
     if (!EqualsICase(it->second.courseId, courseId)) return false;
 
-    if (checkpointOrder > it->second.lastCheckpoint)
+    // Require strict sequential checkpoint progression (no skipping CP #1 -> CP #3)
+    if (checkpointOrder == it->second.lastCheckpoint + 1)
     {
         it->second.lastCheckpoint = checkpointOrder;
         outReached = checkpointOrder;

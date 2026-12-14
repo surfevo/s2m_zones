@@ -32,6 +32,7 @@ class ZoneStore
 {
 public:
     static constexpr size_t MaxUndoEntries = 50;
+    static constexpr size_t MaxBackupsPerMap = 25;
 
     bool Initialize(const std::string& configRootDir);
 
@@ -53,6 +54,8 @@ public:
     ZoneMapDocument& EditableDocumentMut() { return m_isDraftMode ? m_draftDoc : m_liveDoc; }
 
     std::vector<const ZoneDefinition*> GetAllLiveZones() const;
+    bool HasAnyLiveZones() const { return !m_liveDoc.zones.empty() || !m_transientZones.empty(); }
+    bool WasLastLoadCorrupted() const { return m_lastLoadCorrupted; }
 
     // Draft workflow
     bool IsDraftMode() const { return m_isDraftMode; }
@@ -106,10 +109,13 @@ private:
     static bool ReadTextFile(const std::string& path, std::string& out);
     static bool WriteTextFile(const std::string& path, const std::string& content);
 
+    void PruneOldBackups() const;
+
     std::string m_rootDir;
     PluginConfig m_config;
-    std::string m_currentMap = "unknown";
+    std::string m_currentMap;
     std::string m_activeProfile = "default";
+    bool m_lastLoadCorrupted = false;
 
     ZoneMapDocument m_liveDoc;
     ZoneMapDocument m_draftDoc;

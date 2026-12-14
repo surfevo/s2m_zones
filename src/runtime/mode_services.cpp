@@ -256,7 +256,8 @@ void ModeServices::ProcessCaptureZones(
             if (st.progressSeconds >= std::max(1.0f, z.captureSeconds))
             {
                 st.ownerTeam = ZoneTeam::T;
-                z.colorHex = "#FF8000";
+                if (m_linkRuntime)
+                    m_linkRuntime->SetColorOverride(z.id, "#FF8000");
                 if (m_notifier && m_notifier->broadcastToast)
                 {
                     const std::string msg = m_notifier->trFmt ? m_notifier->trFmt(-1, "chat.koth_captured_t", {z.name}) : ("T captured " + z.name);
@@ -275,7 +276,8 @@ void ModeServices::ProcessCaptureZones(
             if (st.progressSeconds >= std::max(1.0f, z.captureSeconds))
             {
                 st.ownerTeam = ZoneTeam::CT;
-                z.colorHex = "#00C8FF";
+                if (m_linkRuntime)
+                    m_linkRuntime->SetColorOverride(z.id, "#00C8FF");
                 if (m_notifier && m_notifier->broadcastToast)
                 {
                     const std::string msg = m_notifier->trFmt ? m_notifier->trFmt(-1, "chat.koth_captured_ct", {z.name}) : ("CT captured " + z.name);
@@ -294,6 +296,8 @@ void ModeServices::ProcessCaptureZones(
             for (CCSPlayerController* p : alivePlayers)
             {
                 if (!p) continue;
+                CCSPlayerPawn* pPawn = p->GetPlayerPawn();
+                if (!pPawn || !pPawn->IsAlive()) continue;
                 const int teamNum = static_cast<int>(p->m_iTeamNum());
                 if ((st.ownerTeam == ZoneTeam::T && teamNum == 2) || (st.ownerTeam == ZoneTeam::CT && teamNum == 3))
                 {
@@ -431,6 +435,8 @@ void ModeServices::HandleRaceTrigger(CCSPlayerController* player, const ZoneDefi
                     m_notifier->sendChat(slot, tag + " " + msg);
                 }
                 m_store->Save(false);
+                if (m_apiCallbacks && m_apiCallbacks->onRaceFinished)
+                    m_apiCallbacks->onRaceFinished(slot, player->GetSteamID(), z.raceCourseId, res.elapsedSeconds, res.isNewPersonalBest, res.isNewMapRecord);
             }
             else if (res.errorMessage.rfind("missing_checkpoint:", 0) == 0 && m_notifier && m_notifier->sendChat)
             {
@@ -453,8 +459,14 @@ bool ModeServices::JoinDuelQueue(CCSPlayerController* player, float now)
     if (!pawn || !pawn->IsAlive())
         return false;
 
-    if (std::find(m_duelQueue.begin(), m_duelQueue.end(), slot) != m_duelQueue.end())
+    auto existingIt = std::find(m_duelQueue.begin(), m_duelQueue.end(), slot);
+    if (existingIt != m_duelQueue.end())
+    {
+        m_duelQueue.erase(existingIt);
+        if (m_notifier && m_notifier->sendChat)
+            m_notifier->sendChat(slot, m_notifier->tr ? m_notifier->tr(slot, "chat.duel_left") : "Left the 1v1 Duel queue.");
         return false;
+    }
 
     m_duelQueue.push_back(slot);
     if (m_notifier && m_notifier->sendChat)
@@ -521,7 +533,20 @@ void ModeServices::ProcessDuelQueue(float)
                 break;
             }
         }
-        if (!duelZone) return;
+        if (!duelZone)
+        {
+            // Restore popped players and notify instead of silently dropping them
+            m_duelQueue.push_front(p2->GetSlot());
+            m_duelQueue.push_front(p1->GetSlot());
+            if (m_notifier && m_notifier->sendChat)
+            {
+                const std::string msg = "No duel arena or duel spawns configured on this map.";
+                m_notifier->sendChat(p1->GetSlot(), msg);
+                m_notifier->sendChat(p2->GetSlot(), msg);
+            }
+            m_duelQueue.clear();
+            return;
+        }
         const Vec3 c = ZoneGeometry::GetCenter(*duelZone);
         const auto [mins, maxs] = ZoneGeometry::GetBoundingBox(*duelZone);
         const float dx = std::max(48.0f, (maxs.x - mins.x) * 0.3f);
@@ -532,6 +557,11 @@ void ModeServices::ProcessDuelQueue(float)
     const Vector v1(pos1.x, pos1.y, pos1.z);
     const Vector v2(pos2.x, pos2.y, pos2.z);
     const Vector zero(0, 0, 0);
+    if (m_markExemptTeleport)
+    {
+        m_markExemptTeleport(p1->GetSlot());
+        m_markExemptTeleport(p2->GetSlot());
+    }
     p1->GetPlayerPawn()->Teleport(&v1, nullptr, &zero);
     p2->GetPlayerPawn()->Teleport(&v2, nullptr, &zero);
     p1->SetHealth(100);

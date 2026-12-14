@@ -24,6 +24,11 @@ public:
     void OnPlayerDisconnected(int slot);
 
     void RecordSafePosition(int slot, Vec3 pos);
+    std::optional<Vec3> GetLastSafePosition(int slot) const
+    {
+        auto it = m_lastSafePos.find(slot);
+        return it != m_lastSafePos.end() ? std::optional<Vec3>(it->second) : std::nullopt;
+    }
     void RecordSafeInteriorPosition(int slot, const std::string& zoneId, Vec3 pos);
     std::optional<Vec3> GetSafeInteriorPosition(int slot, const std::string& zoneId) const;
     void ClearSafeInteriorPosition(int slot, const std::string& zoneId);

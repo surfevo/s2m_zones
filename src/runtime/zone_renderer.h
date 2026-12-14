@@ -30,10 +30,11 @@ struct BeamSnapshot
 class ZoneRenderer
 {
 public:
-    void SetBeamParams(float width, float lodDistance)
+    void SetBeamParams(float width, float lodDistance, int maxBeamBudget = 512)
     {
         m_beamWidth = width;
         m_beamLodDistSq = lodDistance > 0.0f ? (lodDistance * lodDistance) : 0.0f;
+        m_maxBeamBudget = maxBeamBudget > 0 ? maxBeamBudget : 512;
     }
 
     int TotalManagedBeams() const;
@@ -64,6 +65,8 @@ private:
     {
         std::vector<CHandle<CBeam>> beams;
         std::vector<BeamSnapshot> snapshots;
+        uint64_t visibleSlotMask = 0;
+        bool visibilityDirty = true;
     };
 
     struct BeaconState
@@ -73,7 +76,7 @@ private:
         std::string colorHex;
     };
 
-    void SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segments, ColorRGBA color, float width, bool defaultVisible = true);
+    void SyncPool(BeamPool& pool, const std::vector<BeamSegment>& segments, ColorRGBA color, float width, bool defaultVisible = true, bool enforceBudget = true);
     void DestroyPool(BeamPool& pool);
     CBeam* CreateBeam(Vec3 start, Vec3 end, ColorRGBA color, float width, bool defaultVisible = true);
     static void ApplyBeamStyle(CBeam* beam, ColorRGBA color, float width);
@@ -104,6 +107,7 @@ private:
 
     float m_beamWidth = 1.5f;
     float m_beamLodDistSq = 2600.0f * 2600.0f;
+    int m_maxBeamBudget = 512;
     float m_readyTime = 0.0f;
 };
 

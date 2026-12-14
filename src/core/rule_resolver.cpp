@@ -68,7 +68,7 @@ EffectiveZoneRules ZoneRuleResolver::Evaluate(const std::vector<const ZoneDefini
     });
 
     result.hasActiveZone = true;
-    result.primaryZone = valid[0];
+    result.primaryZoneId = valid[0]->id;
 
     bool gravitySet = false;
     bool speedSet = false;
@@ -79,14 +79,24 @@ EffectiveZoneRules ZoneRuleResolver::Evaluate(const std::vector<const ZoneDefini
     for (const ZoneDefinition* z : valid)
     {
         if (z->godMode) result.godMode = true;
-        if (z->noDamageOut) result.noDamageOut = true;
-        if (z->noDamageIn) result.noDamageIn = true;
+        if (z->noDamageOut)
+        {
+            result.noDamageOut = true;
+            result.noDamageOutZoneIds.push_back(z->id);
+        }
+        if (z->noDamageIn)
+        {
+            result.noDamageIn = true;
+            result.noDamageInZoneIds.push_back(z->id);
+        }
         if (z->noDamageDealt) result.noDamageDealt = true;
         if (z->noFallDamage) result.noFallDamage = true;
         if (z->headshotOnly) result.headshotOnly = true;
         if (z->knifeBypassProtection) result.knifeBypassProtection = true;
         if (z->lifeStealPercent > result.lifeStealPercent)
             result.lifeStealPercent = z->lifeStealPercent;
+        if (z->reflectDamagePercent > result.reflectDamagePercent)
+            result.reflectDamagePercent = z->reflectDamagePercent;
 
         if (!dmgMultSet && std::fabs(z->damageMultiplier - 1.0f) > 0.01f)
         {
@@ -114,6 +124,7 @@ EffectiveZoneRules ZoneRuleResolver::Evaluate(const std::vector<const ZoneDefini
             (result.hazardSlayAfterSeconds <= 0.0f || z->hazardSlayAfterSeconds < result.hazardSlayAfterSeconds))
         {
             result.hazardSlayAfterSeconds = z->hazardSlayAfterSeconds;
+            result.hazardSlayZoneId = z->id;
         }
 
         if (z->gravity && !gravitySet)
@@ -134,8 +145,11 @@ EffectiveZoneRules ZoneRuleResolver::Evaluate(const std::vector<const ZoneDefini
         if (z->noGrenades) result.noGrenades = true;
         if (z->noShoot) result.noShoot = true;
         if (z->noDrop) result.noDrop = true;
+        if (z->knifeOnly) result.knifeOnly = true;
+        if (z->noPlant) result.noPlant = true;
         if (z->infiniteAmmo) result.infiniteAmmo = true;
         if (z->antiFlash) result.antiFlash = true;
+        if (z->fallReset) result.fallReset = true;
 
         if (z->stealthEnabled)
         {
@@ -168,8 +182,8 @@ EffectiveZoneRules ZoneRuleResolver::Evaluate(const std::vector<const ZoneDefini
             result.preSpeedCap = z->preSpeedCap;
         if (z->radarHidden) result.radarHidden = true;
 
-        if (z->loadoutEnabled && !result.loadoutZone)
-            result.loadoutZone = z;
+        if (z->loadoutEnabled && result.loadoutZoneId.empty())
+            result.loadoutZoneId = z->id;
     }
 
     return result;

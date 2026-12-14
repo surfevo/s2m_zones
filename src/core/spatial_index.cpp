@@ -65,7 +65,7 @@ void SpatialZoneIndex::Query(Vec3 position, std::vector<const ZoneDefinition*>& 
     {
         for (const ZoneDefinition* z : it->second)
         {
-            if (m_seenScratch.insert(z->id).second)
+            if (m_seenScratch.insert(z).second)
                 results.push_back(z);
         }
     }
@@ -75,7 +75,7 @@ void SpatialZoneIndex::Query(Vec3 position, std::vector<const ZoneDefinition*>& 
     {
         for (const ZoneDefinition* z : it->second)
         {
-            if (m_seenScratch.insert(z->id).second)
+            if (m_seenScratch.insert(z).second)
                 results.push_back(z);
         }
     }

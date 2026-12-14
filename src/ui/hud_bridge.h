@@ -8,7 +8,12 @@
 #include <source2mod/ISource2ModPlugin.h>
 #include <source2mod/ISource2ModTypes.h>
 
+#if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
+#include <customhudmanager/ICustomhudManager.h>
+#endif
+
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -26,12 +31,21 @@ public:
     void Load();
     void Unload();
 
+    void OnAllPluginsLoaded();
+    void OnPluginLoad(PluginId id, const char* name);
+    void OnPluginUnload(PluginId id);
+    void OnLevelShutdown();
+
     void OnClientDisconnected(int slot);
     void OnTick(); // Safely retires closed menus outside option callbacks
+
+    bool HasCustomhud() const;
+    bool IsAnyMenuOpen(int slot) const;
 
     RuntimeNotifier MakeNotifier();
 
     std::string Translate(int slot, const char* key) const;
+    std::string TranslateOrDefault(int slot, const char* key, const char* fallback) const;
     std::string Format(int slot, const char* key, const std::vector<std::string>& args) const;
 
     void SendChat(int slot, const std::string& msg) const;
@@ -51,12 +65,14 @@ public:
     void HideAllHud(int slot) const;
 
     void SendScreenFade(int slot, ColorRGBA col, uint32_t durationMs, uint32_t holdMs) const;
+    void SendScreenShake(int slot, float amplitude, float frequency, float duration) const;
 
-    // CenterHTML menu ownership & opening
+    // Hybrid Panorama HudMenu + CenterHtmlMenu fallback ownership & opening
     struct MenuBuilder
     {
         IBaseMenu* root = nullptr;
         std::vector<std::unique_ptr<IBaseMenu>> owned;
+        std::function<void(CCSPlayerController*, MenuEndReason)> onEnd;
 
         IBaseMenu* AddPage(int slot, const HudBridge& bridge, const std::string& title);
     };
@@ -65,17 +81,36 @@ public:
     void OpenMenu(CCSPlayerController* player, MenuBuilder&& builder);
     void ClosePlayerMenu(CCSPlayerController* player);
 
+    // Rebuilds a page of the currently active menu on NextFrame WITHOUT closing or resetting page!
+    void RefreshActiveMenuInPlace(
+        int slot,
+        IBaseMenu* targetPage,
+        std::function<void(IBaseMenu*)> rebuilder);
+
+    uint64_t GetActiveMenuGeneration(int slot) const;
+
+    static std::string SanitizeHtml(const std::string& s);
+
 private:
     struct ActiveSlotMenu
     {
         uint64_t generation = 0;
         std::vector<std::unique_ptr<IBaseMenu>> owned;
+        bool isCenterHtml = false;
     };
 
+    void AcquireCustomhud();
     void LoadTranslations();
-    std::unique_ptr<CenterHtmlMenu> CreateMenuInstance(int slot, const std::string& title) const;
+    void RetireMenuIfGeneration(int slot, uint64_t gen);
+    void PrepareCenterHtmlMenu(CenterHtmlMenu* menu) const;
+    std::unique_ptr<IBaseMenu> CreateMenuInstance(int slot, const std::string& title) const;
 
     const PluginConfig* m_config = nullptr;
+
+#if defined(S2M_ZONES_HAS_CUSTOMHUD) && S2M_ZONES_HAS_CUSTOMHUD
+    ICustomhudManager* m_customhud = nullptr;
+    PluginId m_customhudPluginId = -1;
+#endif
 
     uint64_t m_nextMenuGen = 1;
     std::unordered_map<int, ActiveSlotMenu> m_activeMenus;

@@ -125,10 +125,16 @@ private:
     void EvaluateAntiCamp(CCSPlayerController* player, CCSPlayerPawn* pawn, const ZoneDefinition& z, Vec3 pos, float now);
 
     void UpdateShrinkingAndMovingZones(float now);
+    void RestoreDynamicZoneOriginals();
+    void UpdateTeamScores();
+    void ProcessAntiRushCountdowns(const std::vector<const ZoneDefinition*>& liveZones, const std::vector<CCSPlayerController*>& humanPlayers);
     void ProcessEntityCleaner(const std::vector<const ZoneDefinition*>& liveZones);
     void SyncZoneEmitters(const std::vector<const ZoneDefinition*>& liveZones);
     void SyncZoneVoiceOverrides(const std::vector<CCSPlayerController*>& players);
+    void ClearAllVoiceOverrides();
+    void ClearPlayerZoneOnlyVoice(int slot);
     void SyncTrueStealthTransmits(const std::vector<CCSPlayerController*>& players);
+    void ClearPlayerStealthTransmit(int slot, CCSPlayerController* ctrl = nullptr);
     void ClearAllStealthTransmits();
 
     void ResetTransientPlayerModifiers(CCSPlayerController* player, CCSPlayerPawn* pawn, int slot);
@@ -139,6 +145,8 @@ private:
     bool HasAnyPermission(CCSPlayerController* player, const std::vector<std::string>& perms) const;
     bool PlayerHasBypass(CCSPlayerController* player, const ZoneDefinition& zone) const;
     static bool MatchesTeam(CCSPlayerController* player, const ZoneDefinition& zone);
+    static bool MatchesPlayerFilter(CCSPlayerController* player, CCSPlayerPawn* pawn, const ZoneDefinition& zone);
+    bool TryConsumeTriggerAllowance(int slot, const ZoneDefinition& zone, float now);
 
     ZoneStore* m_store = nullptr;
     RuntimeNotifier m_notifier;
@@ -178,14 +186,30 @@ private:
     std::unordered_map<int, float> m_lastTeleportTime;
     std::unordered_map<int, float> m_lastJumpPadTime;
     std::unordered_map<int, float> m_lastStayCmdTime;
+    std::unordered_map<int, float> m_lastScreenFadeTime;
 
     std::unordered_map<PairKey, float, PairKeyHash> m_zoneEnterTime;
+    std::unordered_map<PairKey, float, PairKeyHash> m_lastTriggerTime;
+    std::unordered_map<PairKey, int, PairKeyHash> m_roundTriggerCount;
+    std::unordered_map<std::string, int> m_lastAntiRushSecond;
+    std::unordered_set<std::string> m_antiRushUnlockedAnnounced;
     std::unordered_map<PairKey, float, PairKeyHash> m_lastAntiCampWarn;
     std::unordered_map<PairKey, Vec3, PairKeyHash> m_antiCampAnchor;
     std::unordered_map<PairKey, float, PairKeyHash> m_antiCampStillSince;
 
+    struct DynamicZoneOriginal
+    {
+        Vec3 mins{};
+        Vec3 maxs{};
+        Vec3 center{};
+        float radius = 0.0f;
+        float height = 0.0f;
+        std::vector<Vec3> polygonPoints;
+    };
+
     std::unordered_map<std::string, std::deque<int>> m_zoneQueues;
     std::unordered_map<std::string, Vec3> m_moveBaseCenters;
+    std::unordered_map<std::string, DynamicZoneOriginal> m_dynamicOriginals;
     std::unordered_map<std::string, CHandle<CParticleSystem>> m_zoneEmitters;
 
     std::unordered_set<int> m_gravityModified;
@@ -195,7 +219,9 @@ private:
     std::unordered_set<int> m_glowModified;
     std::unordered_set<int> m_scaleModified;
     std::unordered_set<int> m_voiceModified;
+    std::unordered_set<int> m_zoneOnlyVoiceListeners;
     std::unordered_set<int> m_stealthHookedControllers;
+    std::unordered_map<int, CHandle<CBaseEntity>> m_stealthHookedWeapons;
 
     std::vector<const ZoneDefinition*> m_queryScratch;
     std::vector<const ZoneDefinition*> m_activeMatchesScratch;

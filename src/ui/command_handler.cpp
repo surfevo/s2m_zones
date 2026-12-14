@@ -61,13 +61,15 @@ void CommandHandler::Initialize(
     ZoneEngine* engine,
     DrawingStudio* studio,
     HudBridge* hud,
-    ZoneMenus* menus)
+    ZoneMenus* menus,
+    TelemetryProvider telemetryFn)
 {
     m_store = store;
     m_engine = engine;
     m_studio = studio;
     m_hud = hud;
     m_menus = menus;
+    m_telemetryFn = std::move(telemetryFn);
 }
 
 void CommandHandler::Load()
@@ -136,6 +138,11 @@ void CommandHandler::Unload()
     m_guestBuilders.clear();
 }
 
+void CommandHandler::OnLevelShutdown()
+{
+    m_pendingPrompts.clear();
+}
+
 void CommandHandler::OnPlayerDisconnected(int slot)
 {
     m_pendingPrompts.erase(slot);
@@ -200,7 +207,7 @@ void CommandHandler::Reply(const Source2ModCommandContext& ctx, const std::strin
 
 void CommandHandler::PrintHelp(const Source2ModCommandContext& ctx) const
 {
-    Reply(ctx, "Usage: !zones [draw <box|cyl|sphere|poly> [name] | quickbox [name] | grab <id> | inspect | mirror <id> [x|y] | list | tp <id> | del <id> | toggle <id> | validate | draft [on|publish|discard|restore] | undo | redo | trash | restore <tid> | profile [name] | preset <id> <pid> | testmode | floorsnap | borders | guest <name> [off] | clean | reload | diag]");
+    Reply(ctx, "Usage: !zones [draw <box|cyl|sphere|poly> [name] | quickbox [name] | grab <id> | inspect | clone <id> | mirror <id> [x|y] | list | tp <id> | del <id> | toggle <id> | validate | draft [on|publish|discard|restore] | undo | redo | trash | restore <tid> | profile [name] | layer [name] [on|off] | phase [name|clear] | preset <id> <pid> | testmode | floorsnap | borders | guest <name> [off] | clean | export | reload | diag]");
 }
 
 HookReturn<void> CommandHandler::OnPlayerChat(PlayerChatContext& ctx, bool post)
@@ -311,15 +318,130 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
         const size_t zCount = m_store->EditableDocument().zones.size();
         const size_t beams = m_engine ? static_cast<size_t>(m_engine->Renderer().TotalManagedBeams()) : 0;
         Reply(ctx, "Diag: map=" + m_store->CurrentMap() + " profile=" + m_store->ActiveProfile() +
+                       " phase=" + (m_store->EditableDocument().activePhaseId.empty() ? "none" : m_store->EditableDocument().activePhaseId) +
                        " draft=" + (m_store->IsDraftMode() ? "ON" : "OFF") +
                        " zones=" + std::to_string(zCount) + " beams=" + std::to_string(beams));
+        return;
+    }
+
+    if (sub == "export")
+    {
+        if (!HasAdminAccess(player)) { Reply(ctx, "Requires zones.admin."); return; }
+        const std::string json = m_telemetryFn ? m_telemetryFn() : "{}";
+        constexpr size_t kChunk = 768;
+        for (size_t off = 0; off < json.size(); off += kChunk)
+        {
+            const std::string chunk = json.substr(off, kChunk);
+            REPLY_TO_COMMAND(ctx, "%s", chunk.c_str());
+        }
+        if (player && ctx.IsFromChat() && m_hud)
+        {
+            m_hud->SendChat(slot, "Exported telemetry JSON to console (" + std::to_string(json.size()) + " bytes).");
+        }
+        return;
+    }
+
+    if (sub == "layer")
+    {
+        if (args.ArgC() < 3)
+        {
+            const auto& layers = m_store->EditableDocument().activeLayers;
+            if (layers.empty())
+            {
+                Reply(ctx, "Active layers: (none)");
+            }
+            else
+            {
+                std::string joined;
+                for (size_t i = 0; i < layers.size(); ++i)
+                {
+                    if (i > 0) joined += ", ";
+                    joined += layers[i];
+                }
+                Reply(ctx, "Active layers: " + joined);
+            }
+            return;
+        }
+        if (!HasAdminAccess(player)) { Reply(ctx, "Requires zones.admin."); return; }
+        const std::string layerName = TrimStr(args.Arg(2));
+        if (layerName.empty()) { Reply(ctx, "Invalid layer name."); return; }
+        const std::string mode = args.ArgC() >= 4 ? ToLowerStr(args.Arg(3)) : "toggle";
+
+        m_store->PushUndo(actorName, actorSid, "Layer", layerName);
+        auto& layers = m_store->EditableDocumentMut().activeLayers;
+        auto it = std::find_if(layers.begin(), layers.end(), [&](const std::string& s) {
+            return ToLowerStr(s) == ToLowerStr(layerName);
+        });
+        bool enabledNow = false;
+        if (mode == "on" || mode == "1" || mode == "true")
+        {
+            if (it == layers.end()) layers.push_back(layerName);
+            enabledNow = true;
+        }
+        else if (mode == "off" || mode == "0" || mode == "false")
+        {
+            if (it != layers.end()) layers.erase(it);
+            enabledNow = false;
+        }
+        else
+        {
+            if (it != layers.end()) { layers.erase(it); enabledNow = false; }
+            else { layers.push_back(layerName); enabledNow = true; }
+        }
+        if (m_store->IsDraftMode()) m_store->SaveDraftAutoSave();
+        else m_store->Save(true);
+        m_store->NotifyDocumentChanged();
+        Reply(ctx, "Layer '" + layerName + "' " + (enabledNow ? "ENABLED." : "DISABLED."));
+        return;
+    }
+
+    if (sub == "phase")
+    {
+        if (args.ArgC() < 3)
+        {
+            const auto& ph = m_store->EditableDocument().activePhaseId;
+            Reply(ctx, "Active phase: " + (ph.empty() ? std::string("(none)") : ph));
+            return;
+        }
+        if (!HasAdminAccess(player)) { Reply(ctx, "Requires zones.admin."); return; }
+        const std::string val = TrimStr(args.Arg(2));
+        const std::string lowVal = ToLowerStr(val);
+        m_store->PushUndo(actorName, actorSid, "Phase", val);
+        if (lowVal == "clear" || lowVal == "none" || lowVal == "off")
+            m_store->EditableDocumentMut().activePhaseId.clear();
+        else
+            m_store->EditableDocumentMut().activePhaseId = val;
+        if (m_store->IsDraftMode()) m_store->SaveDraftAutoSave();
+        else m_store->Save(true);
+        m_store->NotifyDocumentChanged();
+        const auto& active = m_store->EditableDocument().activePhaseId;
+        Reply(ctx, "Active phase set to: " + (active.empty() ? std::string("(none)") : active));
+        return;
+    }
+
+    if (sub == "clone" && args.ArgC() >= 3)
+    {
+        const ZoneDefinition* found = m_store->FindZone(args.Arg(2), true);
+        if (!found) { Reply(ctx, "Zone not found."); return; }
+        ZoneDefinition copy = *found;
+        copy.id = m_store->GenerateUniqueId();
+        copy.name = m_store->NextFreeZoneName(found->name + "_Copy");
+        copy.locked = false;
+        ZoneGeometry::Offset(copy, 32.0f, 0.0f, 0.0f);
+        m_store->PushUndo(actorName, actorSid, "CloneZone", copy.name);
+        m_store->EditableDocumentMut().zones.push_back(copy);
+        if (m_store->IsDraftMode()) m_store->SaveDraftAutoSave();
+        else m_store->Save(true);
+        m_store->NotifyDocumentChanged();
+        if (player && m_menus) m_menus->SetHighlightedZone(slot, copy.id);
+        Reply(ctx, "Cloned zone '" + found->name + "' -> '" + copy.name + "' [" + copy.id + "] (+32u X).");
         return;
     }
 
     if (sub == "undo")
     {
         const bool ok = m_store->Undo();
-        if (ok) { m_store->Save(true); m_store->NotifyDocumentChanged(); }
+        if (ok) { m_store->NotifyDocumentChanged(); }
         Reply(ctx, ok ? "Undo applied." : "Nothing to undo.");
         return;
     }
@@ -327,7 +449,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
     if (sub == "redo")
     {
         const bool ok = m_store->Redo();
-        if (ok) { m_store->Save(true); m_store->NotifyDocumentChanged(); }
+        if (ok) { m_store->NotifyDocumentChanged(); }
         Reply(ctx, ok ? "Redo applied." : "Nothing to redo.");
         return;
     }
@@ -366,6 +488,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
         const std::string mode = args.ArgC() >= 3 ? ToLowerStr(args.Arg(2)) : "";
         if (mode == "publish")
         {
+            if (!HasAdminAccess(player)) { Reply(ctx, "Requires zones.admin."); return; }
             Reply(ctx, m_store->PublishDraft(actorName, actorSid) ? "Draft published." : "Not in draft mode.");
         }
         else if (mode == "discard")
@@ -392,6 +515,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
     {
         if (args.ArgC() >= 3)
         {
+            if (!HasAdminAccess(player)) { Reply(ctx, "Requires zones.admin."); return; }
             m_store->LoadMap(m_store->CurrentMap(), args.Arg(2));
             m_store->NotifyDocumentChanged();
             Reply(ctx, "Switched to profile: " + m_store->ActiveProfile());
@@ -432,6 +556,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
     {
         const ZoneDefinition* found = m_store->FindZone(args.Arg(2), true);
         if (!found) { Reply(ctx, "Zone not found."); return; }
+        if (found->locked) { Reply(ctx, "Zone is locked. Unlock it before deleting."); return; }
         const ZoneDefinition copy = *found;
         m_store->PushUndo(actorName, actorSid, "DeleteZone", copy.name);
         m_store->PushTrashZone(copy, actorName);
@@ -448,6 +573,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
     {
         ZoneDefinition* found = m_store->FindZone(args.Arg(2), true);
         if (!found) { Reply(ctx, "Zone not found."); return; }
+        if (found->locked) { Reply(ctx, "Zone is locked. Unlock it before modifying."); return; }
         const std::string zname = found->name;
         const std::string zid = found->id;
         m_store->PushUndo(actorName, actorSid, "Toggle", zname);
@@ -464,6 +590,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
     {
         ZoneDefinition* found = m_store->FindZone(args.Arg(2), true);
         if (!found) { Reply(ctx, "Zone not found."); return; }
+        if (found->locked) { Reply(ctx, "Zone is locked. Unlock it before applying a preset."); return; }
         const std::string zid = found->id;
         m_store->PushUndo(actorName, actorSid, "Preset", found->name);
         found = m_store->FindZone(zid, true);

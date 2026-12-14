@@ -31,17 +31,20 @@ struct RuntimeNotifier
     std::function<void(int slot, const std::string& key, const std::string& text)> showStudioPrompt;
     std::function<void(int slot)> hideStudioPrompt;
     std::function<void(int slot, ColorRGBA col, uint32_t durationMs, uint32_t holdMs)> sendScreenFade;
+    std::function<void(int slot, float amplitude, float frequency, float duration)> sendScreenShake;
     std::function<std::string(int slot, const char* phraseKey)> tr;
     std::function<std::string(int slot, const char* phraseKey, const std::vector<std::string>& args)> trFmt;
 };
 
 struct ZoneApiCallbacks
 {
+    std::function<bool(int slot, uint64_t steamId, const std::string& zoneId, const std::string& zoneName)> onEnterPre;
     std::function<void(int slot, uint64_t steamId, const std::string& zoneId, const std::string& zoneName)> onEntered;
     std::function<void(int slot, uint64_t steamId, const std::string& zoneId, const std::string& zoneName)> onExited;
     std::function<void(int slot, uint64_t steamId, const std::string& zoneId, const std::string& zoneName, const std::string& reason)> onBlocked;
     std::function<void(const std::string& zoneId, const std::string& zoneName, int teamNum)> onCaptured;
     std::function<void(const std::string& mapName)> onMapLoaded;
+    std::function<void(int slot, uint64_t steamId, const std::string& courseId, double elapsedSec, bool isNewPb, bool isNewWr)> onRaceFinished;
 };
 
 } // namespace s2m_zones

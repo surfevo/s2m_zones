@@ -358,6 +358,7 @@ void ApplyZoneFieldsFromJson(const JsonValue& obj, ZoneDefinition& z, bool isTem
     z.messages = obj.GetBool("messages", z.messages);
     z.screenFadeColorHex = obj.GetString("screen_fade_color_hex", z.screenFadeColorHex);
     z.screenFadeAlpha = static_cast<uint8_t>(std::clamp(obj.GetInt("screen_fade_alpha", z.screenFadeAlpha), 0, 255));
+    z.screenShakeAmplitude = obj.GetFloat("screen_shake_amplitude", z.screenShakeAmplitude);
     z.ambientSoundEvent = obj.GetString("ambient_sound_event", z.ambientSoundEvent);
 
     if (auto* v = obj.Find("team"); v && v->IsString()) z.team = ParseTeam(v->AsString(), z.team);
@@ -377,6 +378,7 @@ void ApplyZoneFieldsFromJson(const JsonValue& obj, ZoneDefinition& z, bool isTem
     z.knifeBypassProtection = obj.GetBool("knife_bypass_protection", z.knifeBypassProtection);
     JsonToStringVec(obj.Find("weapon_damage_exceptions"), z.weaponDamageExceptions);
     z.lifeStealPercent = obj.GetFloat("life_steal_percent", z.lifeStealPercent);
+    z.reflectDamagePercent = obj.GetFloat("reflect_damage_percent", z.reflectDamagePercent);
 
     z.heal = obj.GetBool("heal", z.heal);
     z.healPerSecond = obj.GetFloat("heal_per_second", z.healPerSecond);
@@ -409,6 +411,8 @@ void ApplyZoneFieldsFromJson(const JsonValue& obj, ZoneDefinition& z, bool isTem
     z.noGrenades = obj.GetBool("no_grenades", z.noGrenades);
     z.noShoot = obj.GetBool("no_shoot", z.noShoot);
     z.noDrop = obj.GetBool("no_drop", z.noDrop);
+    z.knifeOnly = obj.GetBool("knife_only", z.knifeOnly);
+    z.noPlant = obj.GetBool("no_plant", z.noPlant);
     z.stripWeaponsOnEnter = obj.GetBool("strip_weapons_on_enter", z.stripWeaponsOnEnter);
     JsonToStringVec(obj.Find("weapon_whitelist"), z.weaponWhitelist);
     JsonToStringVec(obj.Find("weapon_blacklist"), z.weaponBlacklist);
@@ -419,12 +423,18 @@ void ApplyZoneFieldsFromJson(const JsonValue& obj, ZoneDefinition& z, bool isTem
 
     z.blockEntry = obj.GetBool("block_entry", z.blockEntry);
     z.blockBelowPlayers = obj.GetInt("block_below_players", z.blockBelowPlayers);
+    z.antiRushSeconds = obj.GetFloat("anti_rush_seconds", z.antiRushSeconds);
     if (auto* v = obj.Find("one_way_mode"); v && v->IsString()) z.oneWayMode = ParseOneWay(v->AsString(), z.oneWayMode);
     z.maxPlayers = obj.GetInt("max_players", z.maxPlayers);
     z.queueEnabled = obj.GetBool("queue_enabled", z.queueEnabled);
     z.queueDestinationZoneId = obj.GetString("queue_destination_zone_id", z.queueDestinationZoneId);
     z.antiCampSeconds = obj.GetFloat("anti_camp_seconds", z.antiCampSeconds);
     if (auto* v = obj.Find("anti_camp_action"); v && v->IsString()) z.antiCampAction = ParseAntiCamp(v->AsString(), z.antiCampAction);
+    z.triggerCooldownSeconds = obj.GetFloat("trigger_cooldown_seconds", z.triggerCooldownSeconds);
+    z.maxTriggersPerRound = obj.GetInt("max_triggers_per_round", z.maxTriggersPerRound);
+    z.requireWeaponClass = obj.GetString("require_weapon_class", z.requireWeaponClass);
+    z.requireHealthBelow = obj.GetInt("require_health_below", z.requireHealthBelow);
+    z.fallReset = obj.GetBool("fall_reset", z.fallReset);
 
     z.captureEnabled = obj.GetBool("capture_enabled", z.captureEnabled);
     z.captureSeconds = obj.GetFloat("capture_seconds", z.captureSeconds);
@@ -508,6 +518,7 @@ JsonValue JsonCodec::SerializeConfig(const PluginConfig& cfg)
     obj.Set("beam_lod_distance", cfg.beamLodDistance);
     obj.Set("max_beam_budget", cfg.maxBeamBudget);
     obj.Set("chat_enter_exit_messages", cfg.chatEnterExitMessages);
+    obj.Set("use_custom_hud", cfg.useCustomHud);
     obj.Set("floor_snap_default", cfg.floorSnapDefault);
     obj.Set("require_permission", cfg.requirePermission);
     obj.Set("permissions", StringVecToJson(cfg.permissions));
@@ -526,6 +537,7 @@ PluginConfig JsonCodec::DeserializeConfig(const JsonValue& obj, const PluginConf
     cfg.beamLodDistance = obj.GetFloat("beam_lod_distance", cfg.beamLodDistance);
     cfg.maxBeamBudget = obj.GetInt("max_beam_budget", cfg.maxBeamBudget);
     cfg.chatEnterExitMessages = obj.GetBool("chat_enter_exit_messages", cfg.chatEnterExitMessages);
+    cfg.useCustomHud = obj.GetBool("use_custom_hud", cfg.useCustomHud);
     cfg.floorSnapDefault = obj.GetBool("floor_snap_default", cfg.floorSnapDefault);
     cfg.requirePermission = obj.GetBool("require_permission", cfg.requirePermission);
     JsonToStringVec(obj.Find("permissions"), cfg.permissions);
@@ -563,6 +575,7 @@ JsonValue JsonCodec::SerializeZone(const ZoneDefinition& z)
     obj.Set("messages", z.messages);
     obj.Set("screen_fade_color_hex", z.screenFadeColorHex);
     obj.Set("screen_fade_alpha", static_cast<int>(z.screenFadeAlpha));
+    obj.Set("screen_shake_amplitude", z.screenShakeAmplitude);
     obj.Set("ambient_sound_event", z.ambientSoundEvent);
 
     obj.Set("team", TeamToString(z.team));
@@ -582,6 +595,7 @@ JsonValue JsonCodec::SerializeZone(const ZoneDefinition& z)
     obj.Set("knife_bypass_protection", z.knifeBypassProtection);
     obj.Set("weapon_damage_exceptions", StringVecToJson(z.weaponDamageExceptions));
     obj.Set("life_steal_percent", z.lifeStealPercent);
+    obj.Set("reflect_damage_percent", z.reflectDamagePercent);
 
     obj.Set("heal", z.heal);
     obj.Set("heal_per_second", z.healPerSecond);
@@ -614,6 +628,8 @@ JsonValue JsonCodec::SerializeZone(const ZoneDefinition& z)
     obj.Set("no_grenades", z.noGrenades);
     obj.Set("no_shoot", z.noShoot);
     obj.Set("no_drop", z.noDrop);
+    obj.Set("knife_only", z.knifeOnly);
+    obj.Set("no_plant", z.noPlant);
     obj.Set("strip_weapons_on_enter", z.stripWeaponsOnEnter);
     obj.Set("weapon_whitelist", StringVecToJson(z.weaponWhitelist));
     obj.Set("weapon_blacklist", StringVecToJson(z.weaponBlacklist));
@@ -624,12 +640,18 @@ JsonValue JsonCodec::SerializeZone(const ZoneDefinition& z)
 
     obj.Set("block_entry", z.blockEntry);
     obj.Set("block_below_players", z.blockBelowPlayers);
+    obj.Set("anti_rush_seconds", z.antiRushSeconds);
     obj.Set("one_way_mode", OneWayToString(z.oneWayMode));
     obj.Set("max_players", z.maxPlayers);
     obj.Set("queue_enabled", z.queueEnabled);
     obj.Set("queue_destination_zone_id", z.queueDestinationZoneId);
     obj.Set("anti_camp_seconds", z.antiCampSeconds);
     obj.Set("anti_camp_action", AntiCampToString(z.antiCampAction));
+    obj.Set("trigger_cooldown_seconds", z.triggerCooldownSeconds);
+    obj.Set("max_triggers_per_round", z.maxTriggersPerRound);
+    obj.Set("require_weapon_class", z.requireWeaponClass);
+    obj.Set("require_health_below", z.requireHealthBelow);
+    obj.Set("fall_reset", z.fallReset);
 
     obj.Set("capture_enabled", z.captureEnabled);
     obj.Set("capture_seconds", z.captureSeconds);

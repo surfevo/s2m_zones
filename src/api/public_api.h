@@ -20,7 +20,7 @@ public:
 
     ZoneApiCallbacks MakeCallbacks();
 
-    int GetApiVersion() const override { return 1; }
+    int GetApiVersion() const override { return 2; }
 
     bool IsPlayerInZone(int slot, const char* zoneIdOrName) const override;
     bool GetPlayerPrimaryZone(int slot, char* outId, size_t idLen, char* outName, size_t nameLen) const override;
@@ -42,6 +42,14 @@ public:
 
     void RegisterListener(IZonesListener* listener) override;
     void UnregisterListener(IZonesListener* listener) override;
+
+    int GetZoneCount() const override;
+    bool GetZoneAt(int index, char* outId, size_t idLen, char* outName, size_t nameLen) const override;
+    int GetZonesAtPoint(float x, float y, float z, char* outIdsCsv, size_t maxLen) const override;
+    bool ReloadMapZones() override;
+    bool ExportTelemetryJson(char* outJson, size_t maxLen) const override;
+
+    std::string BuildTelemetryJson() const;
 
 private:
     ZoneStore* m_store = nullptr;

@@ -163,5 +163,233 @@
   "studio.grab_started": {
     "tr": "Live Face-Grab başladı: Yüzeye bakıp [Sol Tık / E] onaylayın, [R] Izgara, [Sağ Tık] İptal.",
     "en": "Live Face-Grab started: Aim to resize face, [M1 / E] confirm, [R] Grid, [M2] Cancel."
+  },
+  "zones.locked": {
+    "tr": "Bu bölge kilitli. Değişiklik yapmadan önce kilidini açın.",
+    "en": "This zone is locked. Unlock it before making changes."
+  },
+  "zones.edit_locked_by": {
+    "#format": "{1:s}",
+    "tr": "Bu bölge şu anda {1} tarafından düzenleniyor.",
+    "en": "This zone is currently being edited by {1}."
+  },
+  "zones.lock_taken": {
+    "tr": "Düzenleme kilidi devralındı.",
+    "en": "Edit lock acquired."
+  },
+  "zones.must_be_alive": {
+    "tr": "Burada bölge oluşturmak için hayatta olmalısınız.",
+    "en": "You must be alive to create a zone here."
+  },
+  "zones.cloned": {
+    "#format": "{1:s},{2:s}",
+    "tr": "Bölge kopyalandı: {1} ({2}) [+32u X]",
+    "en": "Zone cloned: {1} ({2}) [+32u X]"
+  },
+  "chat.blocked_antirush": {
+    "#format": "{1:s}",
+    "tr": "{1} bölgesi anti-rush geri sayımı bitene kadar kapalı!",
+    "en": "Zone {1} is sealed until the anti-rush countdown finishes!"
+  },
+  "chat.antirush_open": {
+    "#format": "{1:s}",
+    "tr": "{1} anti-rush bariyeri açıldı!",
+    "en": "Anti-rush barrier '{1}' is now OPEN!"
+  },
+  "chat.duel_left": {
+    "tr": "1v1 Düello sırasından ayrıldınız.",
+    "en": "Left the 1v1 Duel queue."
+  },
+  "menu.main_title": {
+    "tr": "Bölge Stüdyosu",
+    "en": "Zones Studio"
+  },
+  "menu.back": {
+    "tr": "[Geri]",
+    "en": "[Back]"
+  },
+  "menu.prev": {
+    "tr": "Geri",
+    "en": "Back"
+  },
+  "menu.next": {
+    "tr": "İleri",
+    "en": "Next"
+  },
+  "menu.close": {
+    "tr": "Kapat",
+    "en": "Close"
+  },
+  "menu.draw_zone": {
+    "tr": "Bölge Çiz (Nişan)",
+    "en": "Draw Zone (Aim)"
+  },
+  "menu.quick_box": {
+    "tr": "Hızlı Kutu (192u)",
+    "en": "Quick Box (192u)"
+  },
+  "menu.inspect_zone": {
+    "tr": "Bakılan Bölgeyi İncele",
+    "en": "Inspect Looked Zone"
+  },
+  "menu.zones_list": {
+    "tr": "Bölge Listesi",
+    "en": "Zones List"
+  },
+  "menu.zones_list_back": {
+    "tr": "[Bölge Listesi]",
+    "en": "[Zones List]"
+  },
+  "menu.presets": {
+    "tr": "Şablonlar",
+    "en": "Presets"
+  },
+  "menu.spawns": {
+    "tr": "Özel Doğma Noktaları",
+    "en": "CustomSpawns"
+  },
+  "menu.validator": {
+    "tr": "Bölge Denetleyici",
+    "en": "Zone Validator"
+  },
+  "menu.studio_tools": {
+    "tr": "Stüdyo Araçları",
+    "en": "Studio Tools"
+  },
+  "menu.borders": {
+    "tr": "Sınırlar",
+    "en": "Borders"
+  },
+  "menu.test_mode": {
+    "tr": "Test Modu",
+    "en": "Test Mode"
+  },
+  "menu.floor_snap": {
+    "tr": "Zemin Hizalama",
+    "en": "Floor Snap"
+  },
+  "menu.layers_phase": {
+    "tr": "Katmanlar / Faz [ADMIN]",
+    "en": "Layers / Phase [ADMIN]"
+  },
+  "menu.backups": {
+    "tr": "Yedekler / Geri Al [ADMIN]",
+    "en": "Backups / Rollback [ADMIN]"
+  },
+  "menu.profiles": {
+    "tr": "Harita Profilleri",
+    "en": "Map Profiles"
+  },
+  "menu.active_phase": {
+    "tr": "Aktif Faz",
+    "en": "Active Phase"
+  },
+  "menu.add_layer": {
+    "tr": "+ Katman Ekle / Değiştir...",
+    "en": "+ Add / Toggle Layer..."
+  },
+  "menu.step_size": {
+    "tr": "Adım Boyutu",
+    "en": "Step Size"
+  },
+  "menu.faces_6": {
+    "tr": "6 Yüzey Ayarı (+/-X/Y/Z)",
+    "en": "6-Face Bounds (+/-X/Y/Z)"
+  },
+  "menu.move_offset": {
+    "tr": "Bölgeyi Taşı / Kaydır",
+    "en": "Move / Offset Zone"
+  },
+  "menu.move_to_me": {
+    "tr": "Merkezi Bana Taşı",
+    "en": "Move Center To Me"
+  },
+  "menu.enabled": {
+    "tr": "Aktif",
+    "en": "Enabled"
+  },
+  "menu.show_border": {
+    "tr": "Sınır Göster",
+    "en": "Show Border"
+  },
+  "menu.live_grab": {
+    "tr": "Canlı Yüzey Tutma",
+    "en": "Live Face-Grab (Stretch)"
+  },
+  "menu.tp_to_zone": {
+    "tr": "Bölgeye Işınlan",
+    "en": "Teleport To Zone"
+  },
+  "menu.sub_geometry": {
+    "tr": "Geometri / Sınırlar",
+    "en": "Geometry / Bounds"
+  },
+  "menu.sub_appearance": {
+    "tr": "Görünüm / Ses / FX",
+    "en": "Appearance / Audio"
+  },
+  "menu.sub_access": {
+    "tr": "Erişim / Anti-Rush",
+    "en": "Access / Anti-Rush"
+  },
+  "menu.sub_combat": {
+    "tr": "Savaş / Can / Hasar",
+    "en": "Combat / Health"
+  },
+  "menu.sub_physics": {
+    "tr": "Fizik / Işınlanma",
+    "en": "Physics / Teleport"
+  },
+  "menu.sub_weapons": {
+    "tr": "Silahlar / Ekipman",
+    "en": "Weapons / Loadout"
+  },
+  "menu.sub_loadout": {
+    "tr": "Bölge Ekipman Kuralları...",
+    "en": "Zone Loadout Rules..."
+  },
+  "menu.sub_modes": {
+    "tr": "Oyuncu Efekt / Modlar",
+    "en": "Player FX / Modes"
+  },
+  "menu.sub_conditions": {
+    "tr": "Koşullar / Limitler",
+    "en": "Conditions / Limits"
+  },
+  "menu.sub_links": {
+    "tr": "Mini Bölge Bağlantıları",
+    "en": "Mini Zone Links"
+  },
+  "menu.apply_preset": {
+    "tr": "Şablon Uygula...",
+    "en": "Apply Preset..."
+  },
+  "menu.clone_zone": {
+    "tr": "Bölgeyi Kopyala",
+    "en": "Clone / Duplicate Zone"
+  },
+  "menu.mirror_zone": {
+    "tr": "Aynala (X / Y)",
+    "en": "Mirror Across X / Y"
+  },
+  "menu.rename_zone": {
+    "tr": "Yeniden Adlandır...",
+    "en": "Rename Zone..."
+  },
+  "menu.save_preset": {
+    "tr": "Şablon Olarak Kaydet...",
+    "en": "Save As Preset..."
+  },
+  "menu.delete_zone": {
+    "tr": "[Bölgeyi Sil]",
+    "en": "[Delete Zone]"
+  },
+  "menu.force_unlock": {
+    "tr": "[Düzenleme Kilidini Zorla Aç]",
+    "en": "[Force Unlock Edit Lock]"
+  },
+  "menu.lock_acquired": {
+    "tr": "[Düzenleme Kilidi: Sizde]",
+    "en": "[Edit Lock: Yours]"
   }
 }

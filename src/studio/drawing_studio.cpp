@@ -79,6 +79,16 @@ std::unordered_set<int> DrawingStudio::ActiveSlots() const
     return out;
 }
 
+int DrawingStudio::GetGrabEditorSlot(const std::string& zoneId) const
+{
+    for (const auto& [slot, s] : m_sessions)
+    {
+        if (s.mode == StudioMode::LiveFaceGrab && s.grabZoneId == zoneId)
+            return slot;
+    }
+    return -1;
+}
+
 bool DrawingStudio::IsFloorSnapEnabled(int slot) const
 {
     if (auto it = m_floorSnapOverrides.find(slot); it != m_floorSnapOverrides.end())
@@ -123,7 +133,7 @@ void DrawingStudio::StartZoneDraw(
 {
     if (!player) return;
     const int slot = player->GetSlot();
-    Cancel(slot);
+    Cancel(slot, false);
 
     const float now = SafeCurTime();
     DrawSession s;
@@ -163,10 +173,31 @@ bool DrawingStudio::StartLiveFaceGrab(
 {
     if (!player || !m_store) return false;
     const ZoneDefinition* z = m_store->FindZone(zoneId, true);
-    if (!z || z->locked) return false;
-
+    if (!z) return false;
     const int slot = player->GetSlot();
-    Cancel(slot);
+    if (z->locked)
+    {
+        if (m_notifier.sendChat)
+            m_notifier.sendChat(slot, m_notifier.tr ? m_notifier.tr(slot, "zones.locked") : "Zone is locked. Unlock it before editing.");
+        return false;
+    }
+
+    const int otherEditor = GetGrabEditorSlot(z->id);
+    if (otherEditor >= 0 && otherEditor != slot)
+    {
+        if (m_notifier.sendChat)
+        {
+            CCSPlayerController* ed = CCSPlayerController::FromSlot(otherEditor);
+            const std::string edName = (ed && ed->GetPlayerName()) ? ed->GetPlayerName() : ("Slot #" + std::to_string(otherEditor));
+            const std::string msg = m_notifier.trFmt
+                ? m_notifier.trFmt(slot, "zones.edit_locked_by", {edName})
+                : ("Zone is currently being edited by " + edName + ".");
+            m_notifier.sendChat(slot, msg);
+        }
+        return false;
+    }
+
+    Cancel(slot, false);
 
     const float now = SafeCurTime();
     DrawSession s;
@@ -258,7 +289,7 @@ bool DrawingStudio::MirrorZone(
     return true;
 }
 
-void DrawingStudio::Cancel(int slot)
+void DrawingStudio::Cancel(int slot, bool invokeCallback)
 {
     auto it = m_sessions.find(slot);
     if (it == m_sessions.end()) return;
@@ -266,7 +297,7 @@ void DrawingStudio::Cancel(int slot)
     m_sessions.erase(it);
     if (m_renderer) m_renderer->ClearPreview(slot);
     if (m_notifier.hideStudioPrompt) m_notifier.hideStudioPrompt(slot);
-    if (cb) cb();
+    if (invokeCallback && cb) cb();
 }
 
 void DrawingStudio::CancelAll()

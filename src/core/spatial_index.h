@@ -45,7 +45,7 @@ private:
 
     float m_cellSize = DefaultCellSize;
     std::unordered_map<CellKey, std::vector<const ZoneDefinition*>, CellKeyHash> m_cells;
-    mutable std::unordered_set<std::string> m_seenScratch;
+    mutable std::unordered_set<const ZoneDefinition*> m_seenScratch;
     size_t m_zoneCount = 0;
 };
 

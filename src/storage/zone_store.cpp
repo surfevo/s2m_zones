@@ -45,11 +45,35 @@ bool ZoneStore::ReadTextFile(const std::string& path, std::string& out)
 bool ZoneStore::WriteTextFile(const std::string& path, const std::string& content)
 {
     std::error_code ec;
-    fs::create_directories(fs::path(path).parent_path(), ec);
-    std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
-    if (!ofs.is_open()) return false;
-    ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
-    return ofs.good();
+    const fs::path dst(path);
+    fs::create_directories(dst.parent_path(), ec);
+
+    // Atomic write: write to temporary file first, flush, then replace target
+    const fs::path tmpPath = dst.string() + ".tmp";
+    {
+        std::ofstream ofs(tmpPath, std::ios::binary | std::ios::trunc);
+        if (!ofs.is_open()) return false;
+        ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
+        ofs.flush();
+        if (!ofs.good())
+        {
+            ofs.close();
+            fs::remove(tmpPath, ec);
+            return false;
+        }
+    }
+
+    fs::rename(tmpPath, dst, ec);
+    if (ec)
+    {
+        // Windows rename fails if destination already exists on older FS implementations; fallback copy + remove
+        ec.clear();
+        fs::copy_file(tmpPath, dst, fs::copy_options::overwrite_existing, ec);
+        std::error_code rmEc;
+        fs::remove(tmpPath, rmEc);
+        return !ec;
+    }
+    return true;
 }
 
 std::string ZoneStore::SanitizeFilename(const std::string& raw)
@@ -130,9 +154,10 @@ std::string ZoneStore::DraftAutoSavePath() const
 
 bool ZoneStore::LoadMap(const std::string& mapName, const std::string& profile)
 {
-    m_currentMap = mapName.empty() ? "unknown" : mapName;
+    m_currentMap = mapName;
     m_activeProfile = profile.empty() ? "default" : profile;
     m_isDraftMode = false;
+    m_lastLoadCorrupted = false;
     m_undoStack.clear();
     m_redoStack.clear();
     m_transientZones.clear();
@@ -140,6 +165,12 @@ bool ZoneStore::LoadMap(const std::string& mapName, const std::string& profile)
     m_liveDoc = ZoneMapDocument{};
     m_liveDoc.mapName = m_currentMap;
     m_liveDoc.profile = m_activeProfile;
+
+    if (m_currentMap.empty())
+    {
+        NotifyDocumentChanged();
+        return false;
+    }
 
     const std::string path = MapFilePath(m_currentMap, m_activeProfile);
     std::string raw;
@@ -157,14 +188,39 @@ bool ZoneStore::LoadMap(const std::string& mapName, const std::string& profile)
                 ZoneGeometry::SyncEnvelope(z);
             }
         }
+        else
+        {
+            // Preserve corrupted map JSON instead of silently wiping it on next Save()
+            m_lastLoadCorrupted = true;
+            const auto nowSec = std::chrono::duration_cast<std::chrono::seconds>(
+                std::chrono::system_clock::now().time_since_epoch()).count();
+            const std::string corruptBackup =
+                (fs::path(m_rootDir) / "backups" / (SanitizeFilename(m_currentMap) + "_corrupt_" + std::to_string(nowSec) + ".json")).string();
+            WriteTextFile(corruptBackup, raw);
+        }
     }
 
     NotifyDocumentChanged();
-    return true;
+    return !m_lastLoadCorrupted;
+}
+
+void ZoneStore::PruneOldBackups() const
+{
+    const auto files = ListBackups(); // sorted newest first
+    if (files.size() <= MaxBackupsPerMap) return;
+    const fs::path bDir = fs::path(m_rootDir) / "backups";
+    std::error_code ec;
+    for (size_t i = MaxBackupsPerMap; i < files.size(); ++i)
+    {
+        fs::remove(bDir / files[i], ec);
+    }
 }
 
 bool ZoneStore::Save(bool createBackup)
 {
+    if (m_currentMap.empty())
+        return false;
+
     if (m_isDraftMode)
         return SaveDraftAutoSave();
 
@@ -174,14 +230,16 @@ bool ZoneStore::Save(bool createBackup)
         std::string existing;
         if (ReadTextFile(path, existing))
         {
-            const auto nowSec = std::chrono::duration_cast<std::chrono::seconds>(
+            const auto nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                 std::chrono::system_clock::now().time_since_epoch()).count();
-            const std::string bName = SanitizeFilename(m_currentMap) + "_" + std::to_string(nowSec) + ".json";
+            const std::string bName = SanitizeFilename(m_currentMap) + "_" + std::to_string(nowMs) + ".json";
             WriteTextFile((fs::path(m_rootDir) / "backups" / bName).string(), existing);
+            PruneOldBackups();
         }
     }
 
     const bool ok = WriteTextFile(path, MiniJson::Serialize(JsonCodec::SerializeDocument(m_liveDoc), true));
+    if (ok) m_lastLoadCorrupted = false;
     NotifyDocumentChanged();
     return ok;
 }

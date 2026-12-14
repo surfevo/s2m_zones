@@ -20,6 +20,7 @@
 #include <source2mod/sdk/schema/classes/CCSPlayer_WeaponServices.h>
 #include <source2mod/sdk/schema/classes/CGameSceneNode.h>
 #include <source2mod/sdk/schema/classes/CPlayer_MovementServices.h>
+#include <source2mod/sdk/schema/classes/CTeam.h>
 
 #include <algorithm>
 #include <cctype>
@@ -65,6 +66,39 @@ std::string ReplaceAllStr(std::string s, std::string_view from, std::string_view
     return s;
 }
 
+std::string SanitizePlayerNameForCommand(std::string_view raw)
+{
+    std::string out;
+    out.reserve(std::min<size_t>(raw.size(), 64));
+    for (unsigned char c : raw)
+    {
+        if (out.size() >= 64) break;
+        if (c < 0x20 || c == 0x7F) continue;
+        if (c == ';' || c == '"' || c == '\'' || c == '`' || c == '|' || c == '$' || c == '\\' || c == '\n' || c == '\r')
+            continue;
+        out.push_back(static_cast<char>(c));
+    }
+    // Trim any incomplete trailing UTF-8 sequence
+    while (!out.empty())
+    {
+        const unsigned char last = static_cast<unsigned char>(out.back());
+        if ((last & 0x80) == 0) break;
+        if ((last & 0xC0) == 0xC0) { out.pop_back(); break; }
+        // Verify start byte of this multi-byte char
+        size_t i = out.size() - 1;
+        while (i > 0 && (static_cast<unsigned char>(out[i]) & 0xC0) == 0x80) --i;
+        const unsigned char lead = static_cast<unsigned char>(out[i]);
+        size_t expected = 1;
+        if ((lead & 0xE0) == 0xC0) expected = 2;
+        else if ((lead & 0xF0) == 0xE0) expected = 3;
+        else if ((lead & 0xF8) == 0xF0) expected = 4;
+        if (out.size() - i < expected)
+            out.resize(i);
+        break;
+    }
+    return out.empty() ? "Player" : out;
+}
+
 } // namespace
 
 void ZoneEngine::Initialize(
@@ -76,8 +110,9 @@ void ZoneEngine::Initialize(
     m_notifier = std::move(notifier);
     m_apiCallbacks = std::move(apiCallbacks);
 
-    m_renderer.SetBeamParams(m_store->Config().beamWidth, m_store->Config().beamLodDistance);
+    m_renderer.SetBeamParams(m_store->Config().beamWidth, m_store->Config().beamLodDistance, m_store->Config().maxBeamBudget);
     m_modes.Initialize(m_store, &m_push, &m_renderer, &m_linkRuntime, &m_notifier, &m_apiCallbacks);
+    m_modes.SetMarkExemptTeleport([this](int slot) { MarkExemptTeleport(slot); });
     m_store->SetOnDocumentChanged([this]() { RebuildSpatialIndex(); });
 }
 
@@ -140,13 +175,16 @@ void ZoneEngine::Unload()
     m_push.Unload();
     m_loadout.ClearAll();
     m_modes.ResetAll();
+    RestoreDynamicZoneOriginals();
     ClearAllRuntimeState();
     m_renderer.DestroyAll();
 }
 
 void ZoneEngine::OnMapLoaded(const std::string& mapName)
 {
+    RestoreDynamicZoneOriginals();
     ClearAllRuntimeState();
+    m_combatHooks.ClearTrackedProjectiles();
     m_loadout.ClearAll();
     m_modes.ResetAll();
     m_linkRuntime.ResetAll();
@@ -155,7 +193,7 @@ void ZoneEngine::OnMapLoaded(const std::string& mapName)
     if (m_store)
     {
         m_store->LoadMap(mapName);
-        m_renderer.SetBeamParams(m_store->Config().beamWidth, m_store->Config().beamLodDistance);
+        m_renderer.SetBeamParams(m_store->Config().beamWidth, m_store->Config().beamLodDistance, m_store->Config().maxBeamBudget);
     }
     RebuildSpatialIndex();
     if (m_apiCallbacks.onMapLoaded) m_apiCallbacks.onMapLoaded(mapName);
@@ -163,14 +201,18 @@ void ZoneEngine::OnMapLoaded(const std::string& mapName)
 
 void ZoneEngine::OnMapPreUnload()
 {
+    RestoreDynamicZoneOriginals();
     ClearAllRuntimeState();
+    m_combatHooks.ClearTrackedProjectiles();
     m_loadout.ClearAll();
     m_renderer.DestroyAll();
 }
 
 void ZoneEngine::OnRoundStart()
 {
+    RestoreDynamicZoneOriginals();
     ClearAllRuntimeState();
+    m_combatHooks.ClearTrackedProjectiles();
     m_loadout.ClearAll();
     m_modes.OnRoundStart();
     m_push.OnRoundStart();
@@ -193,6 +235,7 @@ void ZoneEngine::OnPlayerDisconnected(int slot)
     m_lastTeleportTime.erase(slot);
     m_lastJumpPadTime.erase(slot);
     m_lastStayCmdTime.erase(slot);
+    m_lastScreenFadeTime.erase(slot);
     m_gravityModified.erase(slot);
     m_speedModified.erase(slot);
     m_noBlockModified.erase(slot);
@@ -200,7 +243,8 @@ void ZoneEngine::OnPlayerDisconnected(int slot)
     m_glowModified.erase(slot);
     m_scaleModified.erase(slot);
     m_voiceModified.erase(slot);
-    m_stealthHookedControllers.erase(slot);
+    ClearPlayerZoneOnlyVoice(slot);
+    ClearPlayerStealthTransmit(slot, nullptr);
 
     auto eraseSlotPairs = [slot](auto& map) {
         for (auto it = map.begin(); it != map.end();)
@@ -210,6 +254,8 @@ void ZoneEngine::OnPlayerDisconnected(int slot)
         }
     };
     eraseSlotPairs(m_zoneEnterTime);
+    eraseSlotPairs(m_lastTriggerTime);
+    eraseSlotPairs(m_roundTriggerCount);
     eraseSlotPairs(m_lastAntiCampWarn);
     eraseSlotPairs(m_antiCampAnchor);
     eraseSlotPairs(m_antiCampStillSince);
@@ -346,6 +392,8 @@ void ZoneEngine::ProcessTick(float now)
                 continue;
             if (!MatchesTeam(player, *zone))
                 continue;
+            if (!MatchesPlayerFilter(player, pawn, *zone))
+                continue;
 
             const bool wasInside = previousZones.count(zone->id) > 0;
             const bool isInsideNow = ZoneGeometry::ContainsPlayer(*zone, pos);
@@ -389,9 +437,21 @@ void ZoneEngine::ProcessTick(float now)
             const bool effBlock = m_linkRuntime.GetEffectiveBlockEntry(*zone);
             if (!bypass && ConditionEngine::IsZoneBlockEntryActive(*zone, m_evalCtx, effBlock))
             {
-                HandleBlockedEntry(player, *zone, pos, now, "blocked");
+                const bool isAntiRush = (zone->antiRushSeconds > 0.0f && !m_evalCtx.isWarmup &&
+                                         m_evalCtx.roundElapsedSeconds < zone->antiRushSeconds);
+                HandleBlockedEntry(player, *zone, pos, now, isAntiRush ? "antirush" : "blocked");
                 insideAnyBlocked = true;
                 continue;
+            }
+
+            if (!bypass && !wasInside && m_apiCallbacks.onEnterPre)
+            {
+                if (!m_apiCallbacks.onEnterPre(slot, player->GetSteamID(), zone->id, zone->name))
+                {
+                    HandleBlockedEntry(player, *zone, pos, now, "api");
+                    insideAnyBlocked = true;
+                    continue;
+                }
             }
 
             if (!bypass && zone->maxPlayers > 0 && !wasInside)
@@ -420,11 +480,16 @@ void ZoneEngine::ProcessTick(float now)
         const EffectiveZoneRules effective = ZoneRuleResolver::Evaluate(m_activeMatchesScratch);
         m_playerEffective[slot] = effective;
 
-        // Zone Loadout transitions
-        if (effective.loadoutZone)
-            m_loadout.OnZoneLoadoutApplied(player, *effective.loadoutZone);
+        // Zone Loadout transitions (safe ID lookup, no raw ZoneDefinition* caching)
+        if (!effective.loadoutZoneId.empty())
+        {
+            if (const ZoneDefinition* lz = m_store->FindZone(effective.loadoutZoneId, false))
+                m_loadout.OnZoneLoadoutApplied(player, *lz);
+        }
         else if (m_loadout.HasSnapshot(slot))
+        {
             m_loadout.OnLeftAllLoadoutZones(player);
+        }
 
         ProcessZoneTransitionsAndInstantActions(player, pawn, pos, previousZones, currentZones, m_activeMatchesScratch, now);
         ApplyContinuousEffectiveRules(player, pawn, slot, effective, now, delta);
@@ -455,15 +520,34 @@ void ZoneEngine::ProcessTick(float now)
 
     SyncTrueStealthTransmits(validPlayers);
 
+    // Live mid-flight projectile interception via spatial index + condition engine
+    m_combatHooks.SweepTrackedProjectiles([this, &activeLayers, utcNow](CBaseEntity* proj) -> bool {
+        const Vector org = proj->GetAbsOrigin();
+        const Vec3 pos{org.x, org.y, org.z};
+        m_spatialIndex.Query(pos, m_queryScratch);
+        for (const ZoneDefinition* z : m_queryScratch)
+        {
+            if (!z || !z->projectileBlocker) continue;
+            const bool effEnabled = m_linkRuntime.GetEffectiveEnabled(*z);
+            if (!ConditionEngine::IsZoneActive(*z, m_evalCtx, activeLayers, utcNow, effEnabled))
+                continue;
+            if (ZoneGeometry::ContainsPoint(*z, pos))
+                return true;
+        }
+        return false;
+    });
+
     if (now < m_lastSlowCleanTime || (now - m_lastSlowCleanTime) >= 0.35f)
     {
         m_lastSlowCleanTime = now;
+        UpdateTeamScores();
+        ProcessAntiRushCountdowns(liveZones, humanPlayers);
         m_modes.ProcessCaptureZones(validPlayers, m_playerZones, now, 0.35f);
         m_modes.ProcessYieldZones(validPlayers, m_playerZones, now);
         ProcessEntityCleaner(liveZones);
         SyncZoneEmitters(liveZones);
         m_modes.ProcessDuelQueue(now);
-        if (anyZoneHasVoice)
+        if (anyZoneHasVoice || !m_voiceModified.empty() || !m_zoneOnlyVoiceListeners.empty())
             SyncZoneVoiceOverrides(validPlayers);
     }
 
@@ -508,6 +592,40 @@ void ZoneEngine::ProcessZoneTransitionsAndInstantActions(
 
         if (prevZones.count(z->id) == 0)
             OnPlayerEnteredZone(player, pawn, *z, now);
+
+        if (z->fallReset &&
+            (m_lastTeleportTime.count(slot) == 0 || (now - m_lastTeleportTime[slot]) >= 0.5f))
+        {
+            m_lastTeleportTime[slot] = now;
+            std::optional<Vec3> dest;
+            Angles3 destAng{};
+            if (z->teleportEnabled)
+            {
+                dest = z->teleportTarget;
+                destAng = z->teleportAngles;
+            }
+            else if (!z->respawnTargetZoneId.empty() && m_store)
+            {
+                if (const ZoneDefinition* rz = m_store->FindZone(z->respawnTargetZoneId, false))
+                {
+                    const Vec3 c = ZoneGeometry::GetCenter(*rz);
+                    const auto [mn, mx] = ZoneGeometry::GetBoundingBox(*rz);
+                    dest = Vec3{c.x, c.y, mn.z + 12.0f};
+                }
+            }
+            if (!dest.has_value())
+                dest = m_push.GetLastSafePosition(slot);
+
+            if (dest.has_value())
+            {
+                m_exemptTeleportSlots.insert(slot);
+                const Vector target(dest->x, dest->y, dest->z);
+                const QAngle ang(destAng.pitch, destAng.yaw, destAng.roll);
+                const Vector zero(0, 0, 0);
+                pawn->Teleport(&target, z->teleportEnabled ? &ang : nullptr, &zero);
+                continue;
+            }
+        }
 
         if (z->teleportEnabled &&
             (m_lastTeleportTime.count(slot) == 0 || (now - m_lastTeleportTime[slot]) >= 0.6f))
@@ -569,13 +687,21 @@ void ZoneEngine::OnPlayerEnteredZone(CCSPlayerController* player, CCSPlayerPawn*
         }
     }
 
+    const bool allowTrigger = TryConsumeTriggerAllowance(slot, z, now);
+
     if (!z.screenFadeColorHex.empty() && z.screenFadeAlpha > 0 && !player->IsBot() && m_notifier.sendScreenFade)
         m_notifier.sendScreenFade(slot, ParseColorHex(z.screenFadeColorHex, z.screenFadeAlpha), 350, 400);
 
-    if (!z.onEnterSound.empty()) PlayZoneSound(player, z.onEnterSound);
+    if (allowTrigger && z.screenShakeAmplitude > 0.1f && !player->IsBot() && m_notifier.sendScreenShake)
+        m_notifier.sendScreenShake(slot, z.screenShakeAmplitude, 12.0f, 1.2f);
+
+    if (z.knifeOnly && !player->IsBot())
+        player->ExecuteClientCommand("slot3");
+
+    if (allowTrigger && !z.onEnterSound.empty()) PlayZoneSound(player, z.onEnterSound);
     if (!z.ambientSoundEvent.empty()) PlayZoneSound(player, z.ambientSoundEvent);
 
-    if (z.stripWeaponsOnEnter && pawn)
+    if (allowTrigger && z.stripWeaponsOnEnter && pawn)
     {
         if (auto* ws = reinterpret_cast<CCSPlayer_WeaponServices*>(pawn->m_pWeaponServices()))
         {
@@ -599,7 +725,7 @@ void ZoneEngine::OnPlayerEnteredZone(CCSPlayerController* player, CCSPlayerPawn*
     if (!z.raceCourseId.empty() && z.raceRole != ZoneRaceRole::None)
         m_modes.HandleRaceTrigger(player, z, now);
 
-    if (!z.onEnterCommands.empty())
+    if (allowTrigger && !z.onEnterCommands.empty())
         ExecuteCommands(player, z.onEnterCommands);
 
     if (m_store && !z.links.empty())
@@ -700,9 +826,9 @@ void ZoneEngine::ApplyContinuousEffectiveRules(
         }
     }
 
-    if (eff.hazardSlayAfterSeconds > 0.0f && eff.primaryZone && !eff.godMode)
+    if (eff.hazardSlayAfterSeconds > 0.0f && !eff.hazardSlayZoneId.empty() && !eff.godMode)
     {
-        if (auto it = m_zoneEnterTime.find({slot, eff.primaryZone->id});
+        if (auto it = m_zoneEnterTime.find({slot, eff.hazardSlayZoneId});
             it != m_zoneEnterTime.end() && (now - it->second) >= eff.hazardSlayAfterSeconds)
         {
             pawn->CommitSuicide(false, true);
@@ -810,12 +936,37 @@ void ZoneEngine::ApplyContinuousEffectiveRules(
         pawn->m_flFlashMaxAlpha = 0.0f;
     }
 
-    // Continuous ScreenFade refresh
-    if (eff.primaryZone && eff.primaryZone->screenFadeAlpha > 0 &&
-        !eff.primaryZone->screenFadeColorHex.empty() && !player->IsBot() && m_notifier.sendScreenFade)
+    // RadarHidden enforcement
+    if (eff.radarHidden)
     {
-        if ((static_cast<int>(now * 4.0f) % 4) == 0)
-            m_notifier.sendScreenFade(slot, ParseColorHex(eff.primaryZone->screenFadeColorHex, eff.primaryZone->screenFadeAlpha), 400, 350);
+        auto& spotted = pawn->m_entitySpottedState();
+        spotted.m_bSpotted = false;
+        if (uint32_t* mask = spotted.m_bSpottedByMask())
+        {
+            mask[0] = 0;
+            mask[1] = 0;
+        }
+    }
+
+    // NoPlant enforcement (prevent C4 plant prompt inside zone)
+    if (eff.noPlant && pawn->m_bInBombZone())
+    {
+        pawn->m_bInBombZone = false;
+    }
+
+    // Continuous ScreenFade refresh (throttled to ~0.75s instead of spamming 16 consecutive ticks)
+    const ZoneDefinition* primaryZone = (!eff.primaryZoneId.empty() && m_store)
+        ? m_store->FindZone(eff.primaryZoneId, false)
+        : nullptr;
+    if (primaryZone && primaryZone->screenFadeAlpha > 0 &&
+        !primaryZone->screenFadeColorHex.empty() && !player->IsBot() && m_notifier.sendScreenFade)
+    {
+        auto it = m_lastScreenFadeTime.find(slot);
+        if (it == m_lastScreenFadeTime.end() || now < it->second || (now - it->second) >= 0.75f)
+        {
+            m_lastScreenFadeTime[slot] = now;
+            m_notifier.sendScreenFade(slot, ParseColorHex(primaryZone->screenFadeColorHex, primaryZone->screenFadeAlpha), 400, 500);
+        }
     }
 }
 
@@ -890,8 +1041,19 @@ void ZoneEngine::HandleBlockedEntry(CCSPlayerController* player, const ZoneDefin
             if (reason == "permission") key = "chat.blocked_permission";
             else if (reason == "oneway") key = "chat.blocked_oneway";
             else if (reason == "capacity") key = zone.queueEnabled ? "chat.blocked_queued" : "chat.blocked_capacity";
+            else if (reason == "antirush") key = "chat.blocked_antirush";
 
-            const std::string msg = m_notifier.trFmt ? m_notifier.trFmt(slot, key, {zone.name}) : (zone.name + " blocked.");
+            std::string msg;
+            if (reason == "antirush")
+            {
+                const int rem = std::max(1, static_cast<int>(std::ceil(zone.antiRushSeconds - m_evalCtx.roundElapsedSeconds)));
+                msg = m_notifier.trFmt ? m_notifier.trFmt(slot, key, {zone.name, std::to_string(rem)})
+                                       : (zone.name + " Anti-Rush (" + std::to_string(rem) + "s)");
+            }
+            else
+            {
+                msg = m_notifier.trFmt ? m_notifier.trFmt(slot, key, {zone.name}) : (zone.name + " blocked.");
+            }
             m_notifier.sendChat(slot, msg);
         }
     }
@@ -1027,6 +1189,88 @@ void ZoneEngine::EvaluateAntiCamp(CCSPlayerController* player, CCSPlayerPawn* pa
     }
 }
 
+void ZoneEngine::RestoreDynamicZoneOriginals()
+{
+    if (!m_store || m_dynamicOriginals.empty())
+    {
+        m_dynamicOriginals.clear();
+        m_moveBaseCenters.clear();
+        return;
+    }
+
+    for (auto& z : m_store->LiveDocumentMut().zones)
+    {
+        auto it = m_dynamicOriginals.find(z.id);
+        if (it == m_dynamicOriginals.end()) continue;
+        z.mins = it->second.mins;
+        z.maxs = it->second.maxs;
+        z.center = it->second.center;
+        z.radius = it->second.radius;
+        z.height = it->second.height;
+        z.polygonPoints = it->second.polygonPoints;
+        ZoneGeometry::SyncEnvelope(z);
+    }
+    m_dynamicOriginals.clear();
+    m_moveBaseCenters.clear();
+}
+
+void ZoneEngine::UpdateTeamScores()
+{
+    if (!g_pSource2ModEntities) return;
+    int scoreT = 0, scoreCT = 0;
+    CBaseEntity* ent = nullptr;
+    while ((ent = g_pSource2ModEntities->FindEntityByClassname(ent, "cs_team_manager")) != nullptr)
+    {
+        auto* team = reinterpret_cast<CTeam*>(ent);
+        const int tNum = static_cast<int>(team->m_iTeamNum());
+        if (tNum == 2) scoreT = team->m_iScore();
+        else if (tNum == 3) scoreCT = team->m_iScore();
+    }
+    m_evalCtx.scoreDiff = scoreT - scoreCT;
+}
+
+void ZoneEngine::ProcessAntiRushCountdowns(
+    const std::vector<const ZoneDefinition*>& liveZones,
+    const std::vector<CCSPlayerController*>& humanPlayers)
+{
+    if (m_evalCtx.isWarmup || humanPlayers.empty()) return;
+
+    for (const ZoneDefinition* z : liveZones)
+    {
+        if (!z || z->antiRushSeconds <= 0.5f || !m_linkRuntime.GetEffectiveEnabled(*z))
+            continue;
+
+        const float rem = z->antiRushSeconds - m_evalCtx.roundElapsedSeconds;
+        if (rem > 0.0f && rem <= 5.0f)
+        {
+            const int sec = static_cast<int>(std::ceil(rem));
+            int& lastSec = m_lastAntiRushSecond[z->id];
+            if (lastSec != sec)
+            {
+                lastSec = sec;
+                if (m_notifier.showCountdown)
+                {
+                    const std::string txt = z->name + ": " + std::to_string(sec);
+                    for (CCSPlayerController* p : humanPlayers)
+                    {
+                        if (p) m_notifier.showCountdown(p->GetSlot(), txt, 1.0f);
+                    }
+                }
+            }
+        }
+        else if (rem <= 0.0f && m_antiRushUnlockedAnnounced.insert(z->id).second)
+        {
+            if (m_notifier.broadcastToast)
+            {
+                const std::string msg = m_notifier.trFmt
+                    ? m_notifier.trFmt(-1, "chat.antirush_open", {z->name})
+                    : ("Anti-Rush open: " + z->name);
+                m_notifier.broadcastToast(NotifyStyle::Success, "Anti-Rush", msg, 3.0f);
+            }
+        }
+    }
+}
+
 void ZoneEngine::UpdateShrinkingAndMovingZones(float now)
 {
     if (!m_store || (now >= m_lastDynamicMoveTime && (now - m_lastDynamicMoveTime) < 0.1f))
@@ -1038,13 +1282,22 @@ void ZoneEngine::UpdateShrinkingAndMovingZones(float now)
     {
         if (!m_linkRuntime.GetEffectiveEnabled(z)) continue;
 
-        if (z.shrinkEnabled && z.shrinkSpeedPerSecond > 0.0f)
+        const bool willShrink = z.shrinkEnabled && z.shrinkSpeedPerSecond > 0.0f;
+        const bool willMove = z.moveSpeed > 0.0f && z.moveTargetOffset.LengthSq() > 1e-4f;
+        if (willShrink || willMove)
+        {
+            m_dynamicOriginals.try_emplace(z.id, DynamicZoneOriginal{
+                z.mins, z.maxs, z.center, z.radius, z.height, z.polygonPoints
+            });
+        }
+
+        if (willShrink)
         {
             ZoneGeometry::ShrinkTowards(z, 0.1f);
             changed = true;
         }
 
-        if (z.moveSpeed > 0.0f && z.moveTargetOffset.LengthSq() > 1e-4f)
+        if (willMove)
         {
             auto [it, inserted] = m_moveBaseCenters.try_emplace(z.id, ZoneGeometry::GetCenter(z));
             const Vec3 basePos = it->second;
@@ -1068,7 +1321,6 @@ void ZoneEngine::ProcessEntityCleaner(const std::vector<const ZoneDefinition*>& 
     }
     if (!any || !g_pSource2ModEntities) return;
 
-    // Inspect weapon_* entities via standard game entity search
     CBaseEntity* ent = nullptr;
     while ((ent = g_pSource2ModEntities->FindEntityByClassname(ent, "weapon_*")) != nullptr)
     {
@@ -1079,7 +1331,8 @@ void ZoneEngine::ProcessEntityCleaner(const std::vector<const ZoneDefinition*>& 
 
         const Vector org = weapon->GetAbsOrigin();
         const Vec3 wPos{org.x, org.y, org.z};
-        for (const ZoneDefinition* z : liveZones)
+        m_spatialIndex.Query(wPos, m_queryScratch);
+        for (const ZoneDefinition* z : m_queryScratch)
         {
             if (z && m_linkRuntime.GetEffectiveEnabled(*z) && z->entityCleaner && ZoneGeometry::ContainsPoint(*z, wPos))
             {
@@ -1101,7 +1354,18 @@ int ZoneEngine::CleanGroundWeapons()
         if (ent->m_hOwnerEntity().Get() != nullptr) continue;
         const char* cn = ent->GetClassname();
         if (cn && std::string_view(cn) == "weapon_c4") continue;
-        toRemove.push_back(ent);
+
+        const Vector org = ent->GetAbsOrigin();
+        const Vec3 wPos{org.x, org.y, org.z};
+        m_spatialIndex.Query(wPos, m_queryScratch);
+        for (const ZoneDefinition* z : m_queryScratch)
+        {
+            if (z && m_linkRuntime.GetEffectiveEnabled(*z) && z->entityCleaner && ZoneGeometry::ContainsPoint(*z, wPos))
+            {
+                toRemove.push_back(ent);
+                break;
+            }
+        }
     }
     for (CBaseEntity* w : toRemove)
     {
@@ -1176,9 +1440,10 @@ void ZoneEngine::SyncZoneVoiceOverrides(const std::vector<CCSPlayerController*>&
             g_pSource2ModVoice->SetVoiceFlags(CPlayerSlot(lSlot), Source2ModVoice_Normal);
         }
 
-        if (lEff.voiceMode == ZoneVoiceMode::ZoneOnly && lEff.primaryZone)
+        if (lEff.voiceMode == ZoneVoiceMode::ZoneOnly && !lEff.primaryZoneId.empty())
         {
-            const std::string& myZoneId = lEff.primaryZone->id;
+            m_zoneOnlyVoiceListeners.insert(lSlot);
+            const std::string& myZoneId = lEff.primaryZoneId;
             for (CCSPlayerController* speaker : players)
             {
                 if (!speaker || speaker->IsBot() || speaker->GetSlot() == lSlot) continue;
@@ -1190,6 +1455,68 @@ void ZoneEngine::SyncZoneVoiceOverrides(const std::vector<CCSPlayerController*>&
                     sameZone ? Source2ModListen::Default : Source2ModListen::Mute);
             }
         }
+        else if (m_zoneOnlyVoiceListeners.count(lSlot) > 0)
+        {
+            ClearPlayerZoneOnlyVoice(lSlot);
+        }
+    }
+}
+
+void ZoneEngine::ClearPlayerZoneOnlyVoice(int slot)
+{
+    if (m_zoneOnlyVoiceListeners.erase(slot) == 0 || !g_pSource2ModVoice)
+        return;
+    for (int s = 0; s < kMaxClients; ++s)
+    {
+        if (s == slot) continue;
+        if (CCSPlayerController* other = CCSPlayerController::FromSlot(s); other && !other->IsBot() && other->IsConnected())
+        {
+            g_pSource2ModVoice->SetListenOverride(CPlayerSlot(slot), CPlayerSlot(s), Source2ModListen::Default);
+        }
+    }
+}
+
+void ZoneEngine::ClearAllVoiceOverrides()
+{
+    if (!g_pSource2ModVoice)
+    {
+        m_voiceModified.clear();
+        m_zoneOnlyVoiceListeners.clear();
+        return;
+    }
+    for (int slot : m_voiceModified)
+    {
+        if (CCSPlayerController* p = CCSPlayerController::FromSlot(slot); p && !p->IsBot() && p->IsConnected())
+            g_pSource2ModVoice->SetVoiceFlags(CPlayerSlot(slot), Source2ModVoice_Normal);
+    }
+    m_voiceModified.clear();
+
+    std::vector<int> zoneListeners(m_zoneOnlyVoiceListeners.begin(), m_zoneOnlyVoiceListeners.end());
+    for (int slot : zoneListeners)
+        ClearPlayerZoneOnlyVoice(slot);
+    m_zoneOnlyVoiceListeners.clear();
+}
+
+void ZoneEngine::ClearPlayerStealthTransmit(int slot, CCSPlayerController* ctrl)
+{
+    if (auto wit = m_stealthHookedWeapons.find(slot); wit != m_stealthHookedWeapons.end())
+    {
+        if (g_pSource2ModTransmit)
+        {
+            if (CBaseEntity* wep = wit->second.Get())
+            {
+                g_pSource2ModTransmit->SetVisibleToAll(wep, true, kTrueStealthTransmitChannel);
+                g_pSource2ModTransmit->UnhookEntity(wep);
+            }
+        }
+        m_stealthHookedWeapons.erase(wit);
+    }
+
+    if (m_stealthHookedControllers.erase(slot) > 0 && g_pSource2ModTransmit)
+    {
+        CCSPlayerController* target = ctrl ? ctrl : CCSPlayerController::FromSlot(slot);
+        if (target)
+            g_pSource2ModTransmit->SetVisibleToAll(target, true, kTrueStealthTransmitChannel);
     }
 }
 
@@ -1202,24 +1529,44 @@ void ZoneEngine::SyncTrueStealthTransmits(const std::vector<CCSPlayerController*
         if (!target) continue;
         const int tSlot = target->GetSlot();
         CCSPlayerPawn* pawn = target->GetPlayerPawn();
-        if (!pawn || !pawn->IsAlive()) continue;
+        const bool alive = pawn && pawn->IsAlive();
+        const bool stealth = alive && m_playerEffective.count(tSlot) && m_playerEffective[tSlot].trueStealth;
 
-        const bool stealth = m_playerEffective.count(tSlot) && m_playerEffective[tSlot].trueStealth;
         if (stealth)
         {
             pawn->m_entitySpottedState().m_bSpotted = false;
 
             if (m_stealthHookedControllers.insert(tSlot).second)
-                g_pSource2ModTransmit->HookEntity(target, true);
-
-            if (auto* ws = reinterpret_cast<CCSPlayer_WeaponServices*>(pawn->m_pWeaponServices()))
             {
-                if (CBasePlayerWeapon* wep = ws->m_hActiveWeapon().Get())
+                if (!g_pSource2ModTransmit->IsEntityHooked(target))
+                    g_pSource2ModTransmit->HookEntity(target, true);
+            }
+
+            CBaseEntity* activeWep = nullptr;
+            if (auto* ws = reinterpret_cast<CCSPlayer_WeaponServices*>(pawn->m_pWeaponServices()))
+                activeWep = ws->m_hActiveWeapon().Get();
+
+            if (auto wit = m_stealthHookedWeapons.find(tSlot); wit != m_stealthHookedWeapons.end())
+            {
+                CBaseEntity* prevWep = wit->second.Get();
+                if (prevWep && prevWep != activeWep)
                 {
-                    if (!g_pSource2ModTransmit->IsEntityHooked(wep))
-                        g_pSource2ModTransmit->HookEntity(wep, true);
-                    g_pSource2ModTransmit->SetOwner(wep, target);
+                    g_pSource2ModTransmit->SetVisibleToAll(prevWep, true, kTrueStealthTransmitChannel);
+                    g_pSource2ModTransmit->UnhookEntity(prevWep);
+                    m_stealthHookedWeapons.erase(wit);
                 }
+                else if (!prevWep)
+                {
+                    m_stealthHookedWeapons.erase(wit);
+                }
+            }
+
+            if (activeWep)
+            {
+                if (!g_pSource2ModTransmit->IsEntityHooked(activeWep))
+                    g_pSource2ModTransmit->HookEntity(activeWep, true);
+                g_pSource2ModTransmit->SetOwner(activeWep, target);
+                m_stealthHookedWeapons[tSlot] = activeWep->GetHandle();
             }
 
             const int tTeam = static_cast<int>(target->m_iTeamNum());
@@ -1231,22 +1578,23 @@ void ZoneEngine::SyncTrueStealthTransmits(const std::vector<CCSPlayerController*
                 g_pSource2ModTransmit->SetVisible(target, CPlayerSlot(obs->GetSlot()), !isEnemy, kTrueStealthTransmitChannel);
             }
         }
-        else if (m_stealthHookedControllers.erase(tSlot) > 0)
+        else if (m_stealthHookedControllers.count(tSlot) > 0 || m_stealthHookedWeapons.count(tSlot) > 0)
         {
-            g_pSource2ModTransmit->SetVisibleToAll(target, true, kTrueStealthTransmitChannel);
+            ClearPlayerStealthTransmit(tSlot, target);
         }
     }
 }
 
 void ZoneEngine::ClearAllStealthTransmits()
 {
-    if (!g_pSource2ModTransmit) return;
-    for (int slot : m_stealthHookedControllers)
-    {
-        if (CCSPlayerController* ctrl = CCSPlayerController::FromSlot(slot))
-            g_pSource2ModTransmit->SetVisibleToAll(ctrl, true, kTrueStealthTransmitChannel);
-    }
+    std::vector<int> slots;
+    slots.reserve(m_stealthHookedControllers.size() + m_stealthHookedWeapons.size());
+    for (int s : m_stealthHookedControllers) slots.push_back(s);
+    for (const auto& [s, _] : m_stealthHookedWeapons) slots.push_back(s);
+    for (int slot : slots)
+        ClearPlayerStealthTransmit(slot, nullptr);
     m_stealthHookedControllers.clear();
+    m_stealthHookedWeapons.clear();
 }
 
 void ZoneEngine::ResetTransientPlayerModifiers(CCSPlayerController* player, CCSPlayerPawn* pawn, int slot)
@@ -1269,11 +1617,41 @@ void ZoneEngine::ResetTransientPlayerModifiers(CCSPlayerController* player, CCSP
     }
     if (m_voiceModified.erase(slot) > 0 && g_pSource2ModVoice && player)
         g_pSource2ModVoice->SetVoiceFlags(CPlayerSlot(slot), Source2ModVoice_Normal);
+    ClearPlayerZoneOnlyVoice(slot);
+    ClearPlayerStealthTransmit(slot, player);
 }
 
 void ZoneEngine::ClearAllRuntimeState()
 {
+    // Restore live player modifiers before clearing tracking sets (safe on Unload / hot reload)
+    for (int slot = 0; slot < kMaxClients; ++slot)
+    {
+        const bool anyMod =
+            m_gravityModified.count(slot) > 0 || m_speedModified.count(slot) > 0 ||
+            m_noBlockModified.count(slot) > 0 || m_stealthModified.count(slot) > 0 ||
+            m_glowModified.count(slot) > 0 || m_scaleModified.count(slot) > 0;
+        if (!anyMod) continue;
+
+        if (CCSPlayerController* p = CCSPlayerController::FromSlot(slot); p && p->IsConnected())
+        {
+            if (CCSPlayerPawn* pawn = p->GetPlayerPawn(); pawn && pawn->IsAlive())
+            {
+                if (m_gravityModified.count(slot)) { pawn->m_flGravityScale = 1.0f; pawn->m_flActualGravityScale = 1.0f; }
+                if (m_speedModified.count(slot)) { pawn->m_flVelocityModifier = 1.0f; }
+                if (m_noBlockModified.count(slot)) { pawn->SetCollisionGroup(COLLISION_GROUP_PLAYER_MOVEMENT); pawn->CollisionRulesChanged(); }
+                if (m_stealthModified.count(slot)) { pawn->m_nRenderMode = kRenderNormal; pawn->m_clrRender = Color(255, 255, 255, 255); }
+                if (m_glowModified.count(slot)) { pawn->m_Glow().m_bGlowing = false; }
+                if (m_scaleModified.count(slot))
+                {
+                    if (auto* body = pawn->m_CBodyComponent(); body && body->m_pSceneNode())
+                        body->m_pSceneNode()->m_flScale = 1.0f;
+                }
+            }
+        }
+    }
+
     ClearAllStealthTransmits();
+    ClearAllVoiceOverrides();
     m_playerZones.clear();
     m_playerEffective.clear();
     m_exemptTeleportSlots.clear();
@@ -1285,7 +1663,12 @@ void ZoneEngine::ClearAllRuntimeState()
     m_lastTeleportTime.clear();
     m_lastJumpPadTime.clear();
     m_lastStayCmdTime.clear();
+    m_lastScreenFadeTime.clear();
     m_zoneEnterTime.clear();
+    m_lastTriggerTime.clear();
+    m_roundTriggerCount.clear();
+    m_lastAntiRushSecond.clear();
+    m_antiRushUnlockedAnnounced.clear();
     m_lastAntiCampWarn.clear();
     m_antiCampAnchor.clear();
     m_antiCampStillSince.clear();
@@ -1313,7 +1696,7 @@ void ZoneEngine::ClearAllRuntimeState()
 void ZoneEngine::ExecuteCommands(CCSPlayerController* player, const std::vector<std::string>& commands)
 {
     if (!player) return;
-    const std::string pName = player->GetPlayerName() ? player->GetPlayerName() : "Player";
+    const std::string pName = SanitizePlayerNameForCommand(player->GetPlayerName() ? player->GetPlayerName() : "Player");
     const std::string slotStr = std::to_string(player->GetSlot());
     const std::string steamStr = std::to_string(player->GetSteamID());
 
@@ -1383,6 +1766,51 @@ bool ZoneEngine::MatchesTeam(CCSPlayerController* player, const ZoneDefinition& 
     return (zone.team == ZoneTeam::T && teamNum == 2) || (zone.team == ZoneTeam::CT && teamNum == 3);
 }
 
+bool ZoneEngine::MatchesPlayerFilter(CCSPlayerController* player, CCSPlayerPawn* pawn, const ZoneDefinition& zone)
+{
+    if (!player || !pawn) return false;
+    if (zone.requireHealthBelow > 0 && pawn->m_iHealth() >= zone.requireHealthBelow)
+        return false;
+
+    if (!zone.requireWeaponClass.empty())
+    {
+        bool hasWeapon = false;
+        if (auto* ws = reinterpret_cast<CCSPlayer_WeaponServices*>(pawn->m_pWeaponServices()))
+        {
+            if (CBasePlayerWeapon* active = ws->m_hActiveWeapon().Get())
+            {
+                const char* cn = active->GetWeaponClassname();
+                if (!cn) cn = active->GetClassname();
+                if (cn && ContainsICaseStr(cn, zone.requireWeaponClass))
+                    hasWeapon = true;
+            }
+        }
+        if (!hasWeapon) return false;
+    }
+    return true;
+}
+
+bool ZoneEngine::TryConsumeTriggerAllowance(int slot, const ZoneDefinition& zone, float now)
+{
+    const PairKey key{slot, zone.id};
+    if (zone.triggerCooldownSeconds > 0.0f)
+    {
+        if (auto it = m_lastTriggerTime.find(key);
+            it != m_lastTriggerTime.end() && now >= it->second && (now - it->second) < zone.triggerCooldownSeconds)
+        {
+            return false;
+        }
+    }
+    if (zone.maxTriggersPerRound > 0)
+    {
+        if (m_roundTriggerCount[key] >= zone.maxTriggersPerRound)
+            return false;
+    }
+    m_lastTriggerTime[key] = now;
+    m_roundTriggerCount[key] += 1;
+    return true;
+}
+
 bool ZoneEngine::IsPlayerInZone(int slot, const std::string& idOrName) const
 {
     if (!m_store) return false;
@@ -1408,8 +1836,11 @@ std::vector<const ZoneDefinition*> ZoneEngine::GetPlayerZones(int slot) const
 
 const ZoneDefinition* ZoneEngine::GetPrimaryZone(int slot) const
 {
+    if (!m_store) return nullptr;
     auto it = m_playerEffective.find(slot);
-    return it != m_playerEffective.end() ? it->second.primaryZone : nullptr;
+    if (it == m_playerEffective.end() || it->second.primaryZoneId.empty())
+        return nullptr;
+    return m_store->FindZone(it->second.primaryZoneId, false);
 }
 
 std::vector<int> ZoneEngine::GetPlayersInZone(const std::string& idOrName) const
@@ -1449,19 +1880,29 @@ bool ZoneEngine::HasZoneFlag(int slot, ZoneFlag flag) const
         case ZoneFlag::Stealth: return eff.stealthEnabled;
         case ZoneFlag::Hazard: return eff.hazardDamagePerSecond > 0.0f || eff.hazardSlayAfterSeconds > 0.0f;
         case ZoneFlag::Exclusion: return eff.isExcluded;
-        case ZoneFlag::Loadout: return eff.loadoutZone != nullptr;
+        case ZoneFlag::Loadout: return !eff.loadoutZoneId.empty();
+        case ZoneFlag::KnifeOnly: return eff.knifeOnly;
+        case ZoneFlag::NoPlant: return eff.noPlant;
+        case ZoneFlag::ReflectDamage: return eff.reflectDamagePercent > 0.0f;
+        case ZoneFlag::FallReset: return eff.fallReset;
         default:
-            if (!eff.primaryZone) return false;
+        {
+            const ZoneDefinition* primary = (!eff.primaryZoneId.empty() && m_store)
+                ? m_store->FindZone(eff.primaryZoneId, false)
+                : nullptr;
+            if (!primary) return false;
             switch (flag)
             {
-                case ZoneFlag::ProjectileBlocker: return eff.primaryZone->projectileBlocker;
-                case ZoneFlag::BlockEntry: return eff.primaryZone->blockEntry;
-                case ZoneFlag::ForceField: return eff.primaryZone->forceFieldKind != ZoneForceFieldKind::None;
-                case ZoneFlag::RaceCheckpoint: return eff.primaryZone->raceRole != ZoneRaceRole::None;
-                case ZoneFlag::CapturePoint: return eff.primaryZone->captureEnabled;
-                case ZoneFlag::OneWay: return eff.primaryZone->oneWayMode != OneWayMode::None;
+                case ZoneFlag::ProjectileBlocker: return primary->projectileBlocker;
+                case ZoneFlag::BlockEntry: return primary->blockEntry;
+                case ZoneFlag::ForceField: return primary->forceFieldKind != ZoneForceFieldKind::None;
+                case ZoneFlag::RaceCheckpoint: return primary->raceRole != ZoneRaceRole::None;
+                case ZoneFlag::CapturePoint: return primary->captureEnabled;
+                case ZoneFlag::OneWay: return primary->oneWayMode != OneWayMode::None;
+                case ZoneFlag::AntiRush: return primary->antiRushSeconds > 0.0f;
                 default: return false;
             }
+        }
     }
 }
 
@@ -1479,6 +1920,39 @@ bool ZoneEngine::SetZoneRuntimeEnabled(const std::string& idOrName, bool enabled
     if (!z) return false;
     m_linkRuntime.SetEnabledOverride(z->id, enabled);
     return true;
+}
+
+std::string SanitizePlayerNameForCommand(std::string_view raw)
+{
+    std::string out;
+    out.reserve(std::min<size_t>(raw.size(), 64));
+    for (unsigned char c : raw)
+    {
+        if (out.size() >= 64) break;
+        if (c < 0x20 || c == 0x7F) continue;
+        if (c == ';' || c == '"' || c == '\'' || c == '`' || c == '|' || c == '$' || c == '\\' || c == '\n' || c == '\r')
+            continue;
+        out.push_back(static_cast<char>(c));
+    }
+    // Trim any incomplete trailing UTF-8 sequence
+    while (!out.empty())
+    {
+        const unsigned char last = static_cast<unsigned char>(out.back());
+        if ((last & 0x80) == 0) break;
+        if ((last & 0xC0) == 0xC0) { out.pop_back(); break; }
+        // Verify start byte of this multi-byte char
+        size_t i = out.size() - 1;
+        while (i > 0 && (static_cast<unsigned char>(out[i]) & 0xC0) == 0x80) --i;
+        const unsigned char lead = static_cast<unsigned char>(out[i]);
+        size_t expected = 1;
+        if ((lead & 0xE0) == 0xC0) expected = 2;
+        else if ((lead & 0xF0) == 0xE0) expected = 3;
+        else if ((lead & 0xF8) == 0xF0) expected = 4;
+        if (out.size() - i < expected)
+            out.resize(i);
+        break;
+    }
+    return out.empty() ? "Player" : out;
 }
 
 } // namespace s2m_zones
