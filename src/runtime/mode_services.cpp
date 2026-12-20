@@ -490,7 +490,7 @@ void ModeServices::ProcessDuelQueue(float)
             const int s = m_duelQueue.front();
             m_duelQueue.pop_front();
             if (s == skipSlot) continue;
-            CCSPlayerController* p = CCSPlayerController::FromSlot(s);
+            CCSPlayerController* p = CBasePlayerController::FromSlot(s);
             if (p && p->GetPlayerPawn() && p->GetPlayerPawn()->IsAlive())
                 return p;
         }

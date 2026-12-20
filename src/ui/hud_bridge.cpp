@@ -141,7 +141,7 @@ void HudBridge::OnLevelShutdown()
         for (const auto& [slot, active] : m_activeMenus)
         {
             (void)active;
-            if (auto* p = CCSPlayerController::FromSlot(slot))
+            if (auto* p = CBasePlayerController::FromSlot(slot))
                 g_pSource2ModMenus->CloseActiveMenu(p);
         }
     }
@@ -203,7 +203,7 @@ bool HudBridge::HasCustomhud() const
 
 bool HudBridge::IsAnyMenuOpen(int slot) const
 {
-    if (CCSPlayerController* p = CCSPlayerController::FromSlot(slot))
+    if (CCSPlayerController* p = CBasePlayerController::FromSlot(slot))
     {
         if (g_pSource2ModMenus &&
             (g_pSource2ModMenus->GetOpenMenu(p) != nullptr ||
@@ -299,7 +299,7 @@ std::string HudBridge::Format(int slot, const char* key, const std::vector<std::
 void HudBridge::SendChat(int slot, const std::string& msg) const
 {
     if (!g_pSource2ModClients || msg.empty()) return;
-    CCSPlayerController* p = CCSPlayerController::FromSlot(slot);
+    CCSPlayerController* p = CBasePlayerController::FromSlot(slot);
     if (!p || p->IsBot() || !p->IsConnected()) return;
     const std::string prefix = (m_config && !m_config->chatPrefix.empty()) ? m_config->chatPrefix : "[Zones]";
     const std::string line = "\x04" + prefix + "\x01 " + msg;
@@ -336,7 +336,7 @@ void HudBridge::BroadcastToast(NotifyStyle style, const std::string& title, cons
     const int maxClients = gv ? gv->maxClients : 64;
     for (int slot = 0; slot < maxClients; ++slot)
     {
-        if (auto* p = CCSPlayerController::FromSlot(slot); p && !p->IsBot() && p->IsConnected())
+        if (auto* p = CBasePlayerController::FromSlot(slot); p && !p->IsBot() && p->IsConnected())
             ShowToast(slot, style, title, text, sec);
     }
 }
@@ -498,7 +498,7 @@ void HudBridge::HideAllHud(int slot) const
 void HudBridge::SendScreenFade(int slot, ColorRGBA col, uint32_t durationMs, uint32_t holdMs) const
 {
     if (!g_pSource2ModNetworkMessages) return;
-    CCSPlayerController* p = CCSPlayerController::FromSlot(slot);
+    CCSPlayerController* p = CBasePlayerController::FromSlot(slot);
     if (!p || p->IsBot() || !p->IsConnected()) return;
 
     void* msg = g_pSource2ModNetworkMessages->AllocateNetMessageByID(static_cast<int>(EBaseUserMessages::UM_Fade));
@@ -525,7 +525,7 @@ void HudBridge::SendScreenFade(int slot, ColorRGBA col, uint32_t durationMs, uin
 void HudBridge::SendScreenShake(int slot, float amplitude, float frequency, float duration) const
 {
     if (!g_pSource2ModNetworkMessages) return;
-    CCSPlayerController* p = CCSPlayerController::FromSlot(slot);
+    CCSPlayerController* p = CBasePlayerController::FromSlot(slot);
     if (!p || p->IsBot() || !p->IsConnected()) return;
 
     void* msg = g_pSource2ModNetworkMessages->AllocateNetMessageByID(static_cast<int>(EBaseUserMessages::UM_Shake));
@@ -818,7 +818,7 @@ void HudBridge::RefreshActiveMenuInPlace(
         }
 
         // Force immediate redraw without resetting page!
-        if (CCSPlayerController* p = CCSPlayerController::FromSlot(slot); p && g_pSource2ModMenus)
+        if (CCSPlayerController* p = CBasePlayerController::FromSlot(slot); p && g_pSource2ModMenus)
         {
             if (IMenuInstance* inst = g_pSource2ModMenus->GetActiveMenu(p))
             {

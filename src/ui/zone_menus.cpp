@@ -196,7 +196,7 @@ int ZoneMenus::GetSoftLockOwner(const std::string& zoneId) const
 {
     auto it = m_zoneSoftLocks.find(zoneId);
     if (it == m_zoneSoftLocks.end()) return -1;
-    CCSPlayerController* owner = CCSPlayerController::FromSlot(it->second);
+    CCSPlayerController* owner = CBasePlayerController::FromSlot(it->second);
     if (!owner || !owner->IsConnected())
     {
         m_zoneSoftLocks.erase(it);
@@ -214,7 +214,7 @@ void ZoneMenus::AcquireSoftLock(int slot, const std::string& zoneId)
     {
         if (m_hud)
         {
-            CCSPlayerController* ed = CCSPlayerController::FromSlot(owner);
+            CCSPlayerController* ed = CBasePlayerController::FromSlot(owner);
             const std::string edName = (ed && ed->GetPlayerName()) ? ed->GetPlayerName() : ("Slot #" + std::to_string(owner));
             m_hud->SendChat(slot, m_hud->Format(slot, "zones.edit_locked_by", {edName}));
         }
@@ -463,7 +463,7 @@ bool ZoneMenus::MutateZone(
         {
             if (m_hud)
             {
-                CCSPlayerController* ed = CCSPlayerController::FromSlot(conflictSlot);
+                CCSPlayerController* ed = CBasePlayerController::FromSlot(conflictSlot);
                 const std::string edName = (ed && ed->GetPlayerName()) ? ed->GetPlayerName() : ("Slot #" + std::to_string(conflictSlot));
                 m_hud->SendChat(actor->GetSlot(), m_hud->Format(actor->GetSlot(), "zones.edit_locked_by", {edName}));
             }
@@ -2130,7 +2130,7 @@ void ZoneMenus::OpenDetailSubmenu(CCSPlayerController* player, const std::string
         const int owner = GetSoftLockOwner(zoneId);
         if (owner >= 0 && owner != p->GetSlot())
         {
-            CCSPlayerController* ed = CCSPlayerController::FromSlot(owner);
+            CCSPlayerController* ed = CBasePlayerController::FromSlot(owner);
             const std::string edName = (ed && ed->GetPlayerName()) ? ed->GetPlayerName() : ("Slot #" + std::to_string(owner));
             m_hud->SendChat(p->GetSlot(), m_hud->Format(p->GetSlot(), "zones.edit_locked_by", {edName}));
             return;

@@ -187,7 +187,7 @@ bool DrawingStudio::StartLiveFaceGrab(
     {
         if (m_notifier.sendChat)
         {
-            CCSPlayerController* ed = CCSPlayerController::FromSlot(otherEditor);
+            CCSPlayerController* ed = CBasePlayerController::FromSlot(otherEditor);
             const std::string edName = (ed && ed->GetPlayerName()) ? ed->GetPlayerName() : ("Slot #" + std::to_string(otherEditor));
             const std::string msg = m_notifier.trFmt
                 ? m_notifier.trFmt(slot, "zones.edit_locked_by", {edName})
@@ -335,7 +335,7 @@ void DrawingStudio::OnTick(float now)
         if (it == m_sessions.end()) continue;
         DrawSession& s = it->second;
 
-        CCSPlayerController* player = CCSPlayerController::FromSlot(slot);
+        CCSPlayerController* player = CBasePlayerController::FromSlot(slot);
         CCSPlayerPawn* pawn = player ? player->GetPlayerPawn() : nullptr;
         if (!player || !player->IsConnected() || !pawn || !pawn->IsAlive())
         {
@@ -420,7 +420,7 @@ Action DrawingStudio::OnLookAtWeapon(const Source2ModCommandContext& ctx, const 
     auto it = m_sessions.find(slot);
     if (it == m_sessions.end()) return Action::Ignore;
 
-    CCSPlayerController* player = CCSPlayerController::FromSlot(slot);
+    CCSPlayerController* player = CBasePlayerController::FromSlot(slot);
     if (!player) return Action::Ignore;
 
     const float now = SafeCurTime();

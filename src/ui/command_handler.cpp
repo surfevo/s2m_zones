@@ -236,7 +236,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
 {
     if (post) return;
     const int slot = ctx.GetPlayerSlot().Get();
-    CCSPlayerController* player = (slot >= 0) ? CCSPlayerController::FromSlot(slot) : nullptr;
+    CCSPlayerController* player = (slot >= 0) ? CBasePlayerController::FromSlot(slot) : nullptr;
 
     if (!HasBuilderAccess(player))
     {
@@ -537,7 +537,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
         int matched = 0;
         for (int s = 0; s < maxClients; ++s)
         {
-            CCSPlayerController* tp = CCSPlayerController::FromSlot(s);
+            CCSPlayerController* tp = CBasePlayerController::FromSlot(s);
             if (!tp || tp->IsBot() || !tp->IsConnected()) continue;
             const std::string name = tp->GetPlayerName() ? tp->GetPlayerName() : "";
             const std::string sidStr = std::to_string(tp->GetSteamID());
@@ -712,7 +712,7 @@ void CommandHandler::OnZonesCommand(const Source2ModCommandContext& ctx, const S
 void CommandHandler::OnStuckCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs&, bool post)
 {
     if (post || !m_engine) return;
-    CCSPlayerController* p = CCSPlayerController::FromSlot(ctx.GetPlayerSlot());
+    CCSPlayerController* p = CBasePlayerController::FromSlot(ctx.GetPlayerSlot());
     if (!p) return;
     m_engine->Modes().TryUnstuckPlayer(p, SafeCurTime());
 }
@@ -720,7 +720,7 @@ void CommandHandler::OnStuckCommand(const Source2ModCommandContext& ctx, const S
 void CommandHandler::OnDuelCommand(const Source2ModCommandContext& ctx, const Source2ModCommandArgs&, bool post)
 {
     if (post || !m_engine) return;
-    CCSPlayerController* p = CCSPlayerController::FromSlot(ctx.GetPlayerSlot());
+    CCSPlayerController* p = CBasePlayerController::FromSlot(ctx.GetPlayerSlot());
     if (!p) return;
     m_engine->Modes().JoinDuelQueue(p, SafeCurTime());
 }

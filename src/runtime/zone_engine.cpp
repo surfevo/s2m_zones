@@ -305,7 +305,7 @@ void ZoneEngine::ProcessTick(float now)
     int aliveT = 0, aliveCT = 0;
     for (int i = 0; i < kMaxClients; ++i)
     {
-        CCSPlayerController* p = CCSPlayerController::FromSlot(i);
+        CCSPlayerController* p = CBasePlayerController::FromSlot(i);
         if (!p || !p->IsConnected()) continue;
         validPlayers.push_back(p);
         if (!p->IsBot()) humanPlayers.push_back(p);
@@ -1076,7 +1076,7 @@ void ZoneEngine::TryPromoteFromQueue(const ZoneDefinition& zone)
     {
         const int nextSlot = q.front();
         q.pop_front();
-        CCSPlayerController* nextPlayer = CCSPlayerController::FromSlot(nextSlot);
+        CCSPlayerController* nextPlayer = CBasePlayerController::FromSlot(nextSlot);
         if (!nextPlayer || !nextPlayer->GetPlayerPawn() || !nextPlayer->GetPlayerPawn()->IsAlive())
             continue;
 
@@ -1469,7 +1469,7 @@ void ZoneEngine::ClearPlayerZoneOnlyVoice(int slot)
     for (int s = 0; s < kMaxClients; ++s)
     {
         if (s == slot) continue;
-        if (CCSPlayerController* other = CCSPlayerController::FromSlot(s); other && !other->IsBot() && other->IsConnected())
+        if (CCSPlayerController* other = CBasePlayerController::FromSlot(s); other && !other->IsBot() && other->IsConnected())
         {
             g_pSource2ModVoice->SetListenOverride(CPlayerSlot(slot), CPlayerSlot(s), Source2ModListen::Default);
         }
@@ -1486,7 +1486,7 @@ void ZoneEngine::ClearAllVoiceOverrides()
     }
     for (int slot : m_voiceModified)
     {
-        if (CCSPlayerController* p = CCSPlayerController::FromSlot(slot); p && !p->IsBot() && p->IsConnected())
+        if (CCSPlayerController* p = CBasePlayerController::FromSlot(slot); p && !p->IsBot() && p->IsConnected())
             g_pSource2ModVoice->SetVoiceFlags(CPlayerSlot(slot), Source2ModVoice_Normal);
     }
     m_voiceModified.clear();
@@ -1514,7 +1514,7 @@ void ZoneEngine::ClearPlayerStealthTransmit(int slot, CCSPlayerController* ctrl)
 
     if (m_stealthHookedControllers.erase(slot) > 0 && g_pSource2ModTransmit)
     {
-        CCSPlayerController* target = ctrl ? ctrl : CCSPlayerController::FromSlot(slot);
+        CCSPlayerController* target = ctrl ? ctrl : CBasePlayerController::FromSlot(slot);
         if (target)
             g_pSource2ModTransmit->SetVisibleToAll(target, true, kTrueStealthTransmitChannel);
     }
@@ -1632,7 +1632,7 @@ void ZoneEngine::ClearAllRuntimeState()
             m_glowModified.count(slot) > 0 || m_scaleModified.count(slot) > 0;
         if (!anyMod) continue;
 
-        if (CCSPlayerController* p = CCSPlayerController::FromSlot(slot); p && p->IsConnected())
+        if (CCSPlayerController* p = CBasePlayerController::FromSlot(slot); p && p->IsConnected())
         {
             if (CCSPlayerPawn* pawn = p->GetPlayerPawn(); pawn && pawn->IsAlive())
             {
